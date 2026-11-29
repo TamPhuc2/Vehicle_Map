@@ -313,24 +313,12 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="url"]:focus 
 .app-footer p { margin-bottom: 3px; }
 
 /* ==================== SETTINGS & DEV MODE STYLES ==================== */
-.checkbox-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-  user-select: none;
-  padding: 6px 0;
-}
-.checkbox-row input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--primary);
-  cursor: pointer;
-}
-.checkbox-title {
-  font-weight: 600;
-  color: var(--text);
-  font-size: 0.95rem;
+.alert-toggle-row {
+  padding: 12px 14px !important;
+  background: #0c151c;
+  border: 1px solid #243442;
+  border-radius: 12px;
+  margin-bottom: 4px;
 }
 
 .setting-toggle-row {

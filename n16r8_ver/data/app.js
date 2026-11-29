@@ -37,10 +37,12 @@
     animationProgress: $("animation-progress"), animationStatus: $("animation-status"), mediaMessage: $("media-message"),
     downloadRouteMap: $("download-route-map"), deleteOfflineMap: $("delete-offline-map"),
     offlineMapProgress: $("offline-map-progress"), offlineMapMessage: $("offline-map-message"), offlineMapStats: $("offline-map-stats"),
-    alertForm: $("alert-form"), alertEnabled: $("alert-enabled"), alertChatIds: $("alert-chat-ids"),
+    alertForm: $("alert-form"), alertEnabled: $("alert-enabled"), alertToggleDesc: $("alert-toggle-desc"),
+    alertChatIds: $("alert-chat-ids"),
     alertGatewayUrl: $("alert-gateway-url"), alertAuthKey: $("alert-auth-key"),
     saveAlertConfig: $("save-alert-config"), testAlertBtn: $("test-alert-btn"),
     alertMessage: $("alert-message"), alertStatusPill: $("alert-status-pill"),
+    imuDebugCard: $("imu-debug-card"),
     imuStatusPill: $("imu-status-pill"), fallAlertBanner: $("fall-alert-banner"),
     fallReason: $("fall-reason"), clearFallAlertBtn: $("clear-fall-alert-btn"),
     imuRoll: $("imu-roll"), imuPitch: $("imu-pitch"),
@@ -48,7 +50,7 @@
     imuAccel: $("imu-accel"), imuGyro: $("imu-gyro"), imuTemp: $("imu-temp"),
     sidebar: $("app-sidebar"), sidebarToggle: $("sidebar-toggle"),
     sidebarClose: $("sidebar-close"), sidebarOverlay: $("sidebar-overlay"),
-    headerTitle: $("header-title"),
+    headerTitle: $("header-title"), viewSettings: $("view-settings"),
     devModeToggle: $("dev-mode-toggle"), devModeBadge: $("dev-mode-badge"),
     devSettingsBox: $("dev-settings-box"), devExtraTools: $("dev-extra-tools"),
     otaCard: $("ota-card")
@@ -70,6 +72,7 @@
     frameInFlight: false,
     animationUploading: false,
     testImageActive: false,
+    devMode: false,
     displayWidth: DEFAULT_DISPLAY_WIDTH,
     displayHeight: DEFAULT_DISPLAY_HEIGHT,
     crop: { active: false, zoom: 1, rotation: 0, x: 0, y: 0, tftTone: DEFAULT_TFT_TONE }
@@ -1608,17 +1611,68 @@
     }
   });
 
-    async function loadAlertConfig() {
+  function updateAlertToggleUi(enabled, busy = false, lastStatus = "") {
+    if (els.alertToggleDesc) {
+      els.alertToggleDesc.textContent = enabled
+        ? "Đang bật: Tự động gửi tin nhắn SOS kèm vị trí GPS khi phát hiện té ngã"
+        : "Đang tắt: Không gửi tin nhắn cảnh báo qua Zalo";
+    }
+    if (els.alertStatusPill) {
+      if (busy) {
+        els.alertStatusPill.textContent = "Đang gửi...";
+        els.alertStatusPill.className = "status-pill status-online";
+      } else if (!enabled) {
+        els.alertStatusPill.textContent = "Đang tắt";
+        els.alertStatusPill.className = "status-pill status-offline";
+      } else {
+        const cleanStatus = (lastStatus && lastStatus !== "Idle" && lastStatus !== "Alerts are currently disabled")
+          ? lastStatus
+          : "Đang bật";
+        els.alertStatusPill.textContent = cleanStatus;
+        els.alertStatusPill.className = "status-pill status-online";
+      }
+    }
+  }
+
+  async function loadAlertConfig() {
     try {
       const data = await api("/api/alert-config");
-      if (els.alertEnabled) els.alertEnabled.checked = data.enabled !== false;
+      const enabled = data.enabled !== false;
+      if (els.alertEnabled) els.alertEnabled.checked = enabled;
       if (els.alertChatIds) els.alertChatIds.value = data.chat_ids || "";
       if (els.alertGatewayUrl) els.alertGatewayUrl.value = data.gateway_url || "";
       if (els.alertAuthKey && data.auth_key) els.alertAuthKey.value = data.auth_key;
-      if (els.alertStatusPill && data.last_status) {
-        els.alertStatusPill.textContent = data.busy ? "Đang gửi..." : data.last_status;
-      }
+      updateAlertToggleUi(enabled, Boolean(data.busy), data.last_status || "");
     } catch (_) {}
+  }
+
+  async function handleAlertEnabledToggle() {
+    if (!els.alertEnabled) return;
+    const isEnabled = els.alertEnabled.checked;
+    updateAlertToggleUi(isEnabled);
+    if (els.alertMessage) setMessage(els.alertMessage, isEnabled ? "Đang bật chế độ gửi Zalo..." : "Đang tắt chế độ gửi Zalo...");
+    try {
+      const res = await api("/api/alert-config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: isEnabled })
+      });
+      if (res && res.ok) {
+        if (els.alertMessage) {
+          setMessage(
+            els.alertMessage,
+            isEnabled ? "Đã bật chế độ gửi tin nhắn qua Zalo!" : "Đã tắt chế độ gửi tin nhắn qua Zalo.",
+            "success"
+          );
+        }
+      } else {
+        throw new Error((res && res.error) || "Không thể cập nhật trạng thái Zalo");
+      }
+    } catch (err) {
+      els.alertEnabled.checked = !isEnabled;
+      updateAlertToggleUi(!isEnabled);
+      if (els.alertMessage) setMessage(els.alertMessage, `Lỗi: ${err.message}`, "error");
+    }
   }
 
   async function handleAlertConfigSave(e) {
@@ -1637,6 +1691,7 @@
         body: JSON.stringify(payload)
       });
       if (res && res.ok) {
+        updateAlertToggleUi(payload.enabled);
         if (els.alertMessage) setMessage(els.alertMessage, "Đã lưu cấu hình cảnh báo thành công!", "success");
       } else {
         throw new Error(res.error || "Lỗi lưu cấu hình");
@@ -1647,6 +1702,10 @@
   }
 
   async function handleAlertTest() {
+    if (els.alertEnabled && !els.alertEnabled.checked) {
+      if (els.alertMessage) setMessage(els.alertMessage, "Chế độ gửi tin nhắn qua Zalo đang tắt. Vui lòng bật công tắc trước khi gửi thử nghiệm.", "error");
+      return;
+    }
     if (els.alertMessage) setMessage(els.alertMessage, "Đang lưu cấu hình và gửi cảnh báo…");
     if (els.testAlertBtn) els.testAlertBtn.disabled = true;
     await handleAlertConfigSave();
@@ -1665,6 +1724,7 @@
     }
   }
 
+  if (els.alertEnabled) els.alertEnabled.addEventListener("change", handleAlertEnabledToggle);
   if (els.alertForm) els.alertForm.addEventListener("submit", handleAlertConfigSave);
   if (els.testAlertBtn) els.testAlertBtn.addEventListener("click", handleAlertTest);
 
@@ -1764,6 +1824,8 @@
           try { map.invalidateSize(); } catch (_) {}
         }, 150);
       }
+    } else if (tabName === "settings" && state.devMode) {
+      loadImuData();
     }
 
     closeSidebar();
@@ -1782,6 +1844,7 @@
 
   /* ==================== DEVELOPER MODE TOGGLE ==================== */
   function applyDevMode(enabled) {
+    state.devMode = enabled;
     if (els.devModeToggle) els.devModeToggle.checked = enabled;
     if (els.devModeBadge) {
       els.devModeBadge.textContent = enabled ? "Đang bật" : "Đang tắt";
@@ -1799,6 +1862,14 @@
         els.devExtraTools.classList.remove("hidden");
       } else {
         els.devExtraTools.classList.add("hidden");
+      }
+    }
+    if (els.imuDebugCard) {
+      if (enabled) {
+        els.imuDebugCard.classList.remove("hidden");
+        loadImuData();
+      } else {
+        els.imuDebugCard.classList.add("hidden");
       }
     }
     if (els.otaCard) {
@@ -2038,12 +2109,18 @@
   loadOtaInfo();
   els.refreshStatus.addEventListener("click", refreshStatus);
   loadAlertConfig();
-  loadImuData();
+  if (state.devMode) {
+    loadImuData();
+  }
   loadOpenStreetMap();
   updateDestination();
   loadConfig();
   refreshStatus();
   refreshOfflineMapStats();
   window.setInterval(refreshStatus, 2000);
-  window.setInterval(loadImuData, 500);
+  window.setInterval(() => {
+    if (state.devMode && els.viewSettings && els.viewSettings.classList.contains("active")) {
+      loadImuData();
+    }
+  }, 500);
 })();

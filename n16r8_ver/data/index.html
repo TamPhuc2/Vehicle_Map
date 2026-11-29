@@ -236,52 +236,6 @@
         <progress id="animation-progress" class="upload-progress hidden" value="0" max="100"></progress>
         <p id="media-message" class="message" role="status"></p>
       </section>
-
-      <section class="card">
-        <div class="card-heading">
-          <h2>Cảm biến góc nghiêng & Té ngã (IMU)</h2>
-          <span id="imu-status-pill" class="status-pill">Đang kết nối</span>
-        </div>
-        <div id="fall-alert-banner" class="fall-alert hidden" role="alert">
-          <div style="font-weight:700; margin-bottom:6px;">⚠️ CẢNH BÁO: Phát hiện xe có thể đã bị ngã! <span id="fall-reason"></span></div>
-          <button id="clear-fall-alert-btn" class="button button-small button-danger" type="button">Xóa cảnh báo</button>
-        </div>
-        <p class="muted">Theo dõi độ nghiêng xe máy thời gian thực. Hệ thống tự động kích hoạt cảnh báo Zalo nếu xe nghiêng quá 45° trong 5 giây.</p>
-        <div class="tilt-grid">
-          <div class="tilt-card">
-            <div class="tilt-title">Nghiêng trái / phải (Roll)</div>
-            <div class="tilt-value"><span id="imu-roll">--</span>°</div>
-            <svg class="tilt-svg" viewBox="0 0 320 180" role="img" aria-label="Mô phỏng xe máy nhìn từ phía trước">
-              <line x1="30" y1="145" x2="290" y2="145" stroke="#64748b" stroke-width="3"/>
-              <g id="rollBike" transform="rotate(0 160 95)" fill="none" stroke="#36d399" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
-                <ellipse cx="160" cy="127" rx="25" ry="38"/>
-                <path d="M160 91V53M119 52h82M137 52l23 18 23-18"/>
-                <path d="M143 88h34l-8 20h-18z" fill="#36d399" stroke="none"/>
-              </g>
-            </svg>
-          </div>
-          <div class="tilt-card">
-            <div class="tilt-title">Dốc lên / xuống (Pitch)</div>
-            <div class="tilt-value"><span id="imu-pitch">--</span>°</div>
-            <svg class="tilt-svg" viewBox="0 0 320 180" role="img" aria-label="Mô phỏng xe máy trên đường dốc">
-              <g id="pitchScene" transform="rotate(0 160 115)">
-                <line x1="20" y1="145" x2="300" y2="145" stroke="#64748b" stroke-width="4"/>
-                <g fill="none" stroke="#36d399" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="92" cy="116" r="25"/>
-                  <circle cx="226" cy="116" r="25"/>
-                  <path d="M92 116l42-46 38 46H92l25-36h39l27 36M134 70h-20l-12-17M172 116l19-52 17-8M185 55h28"/>
-                  <path d="M127 70l12-16 31 5-12 15z" fill="#36d399"/>
-                </g>
-              </g>
-            </svg>
-          </div>
-        </div>
-        <div class="imu-telemetry">
-          <div>Gia tốc: <span id="imu-accel">--</span> m/s²</div>
-          <div>Vận tốc góc: <span id="imu-gyro">--</span> rad/s</div>
-          <div>Nhiệt độ IMU: <span id="imu-temp">--</span> °C</div>
-        </div>
-      </section>
     </div>
 
     <!-- ==================== TAB CÀI ĐẶT ==================== -->
@@ -295,10 +249,16 @@
         <p class="muted">Gửi tin nhắn định vị cứu hộ tự động kèm vị trí Google Maps đến Zalo người thân khi xe bị té ngã hoặc ấn SOS.</p>
         
         <form id="alert-form" class="stack-form">
-          <label for="alert-enabled" class="checkbox-row">
-            <input id="alert-enabled" type="checkbox" checked>
-            <span class="checkbox-title">Kích hoạt gửi cảnh báo qua Zalo</span>
-          </label>
+          <div class="setting-toggle-row alert-toggle-row">
+            <div class="setting-toggle-info">
+              <strong>Chế độ gửi tin nhắn qua Zalo</strong>
+              <span id="alert-toggle-desc" class="muted">Tự động gửi tin nhắn SOS kèm vị trí GPS khi phát hiện té ngã</span>
+            </div>
+            <label class="switch" aria-label="Bật tắt chế độ gửi tin nhắn qua Zalo">
+              <input id="alert-enabled" type="checkbox" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
 
           <div style="margin-top: 6px;">
             <label for="alert-chat-ids">Số điện thoại người nhận (SĐT người thân)</label>
@@ -363,12 +323,12 @@
           <h2>Tùy chọn Nhà phát triển</h2>
           <span id="dev-mode-badge" class="tag">Đang tắt</span>
         </div>
-        <p class="muted">Bật chế độ này để truy cập các cấu hình chuyên sâu, URL Gateway, mã khóa bảo mật và liên kết chẩn đoán hệ thống.</p>
+        <p class="muted">Bật chế độ này để truy cập các cấu hình chuyên sâu, URL Gateway, mã khóa bảo mật, màn hình chẩn đoán cảm biến IMU và nạp OTA.</p>
         
         <div class="setting-toggle-row">
           <div class="setting-toggle-info">
             <strong>Chế độ Nhà phát triển</strong>
-            <span class="muted">Hiển thị các trường cấu hình Cloudflare, Token & API</span>
+            <span class="muted">Hiển thị cấu hình Cloudflare, Token, API, giám sát IMU & Web OTA</span>
           </div>
           <label class="switch">
             <input id="dev-mode-toggle" type="checkbox">
@@ -401,6 +361,56 @@
               <a href="https://motomap-zalo-relay.vercel.app" target="_blank" class="dev-link">motomap-zalo-relay ↗</a>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- Giám sát & Chẩn đoán Cảm biến Góc nghiêng IMU (Dành cho Nhà phát triển) -->
+      <section id="imu-debug-card" class="card hidden">
+        <div class="card-heading">
+          <h2>Cảm biến góc nghiêng & Té ngã (IMU)</h2>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <span class="tag">Nhà phát triển</span>
+            <span id="imu-status-pill" class="status-pill">Đang kết nối</span>
+          </div>
+        </div>
+        <div id="fall-alert-banner" class="fall-alert hidden" role="alert">
+          <div style="font-weight:700; margin-bottom:6px;">⚠️ CẢNH BÁO: Phát hiện xe có thể đã bị ngã! <span id="fall-reason"></span></div>
+          <button id="clear-fall-alert-btn" class="button button-small button-danger" type="button">Xóa cảnh báo</button>
+        </div>
+        <p class="muted">Công cụ debug theo dõi độ nghiêng xe máy thời gian thực từ MPU-6050. Hệ thống kích hoạt cảnh báo Zalo nếu nghiêng quá 45° trong 5 giây.</p>
+        <div class="tilt-grid">
+          <div class="tilt-card">
+            <div class="tilt-title">Nghiêng trái / phải (Roll)</div>
+            <div class="tilt-value"><span id="imu-roll">--</span>°</div>
+            <svg class="tilt-svg" viewBox="0 0 320 180" role="img" aria-label="Mô phỏng xe máy nhìn từ phía trước">
+              <line x1="30" y1="145" x2="290" y2="145" stroke="#64748b" stroke-width="3"/>
+              <g id="rollBike" transform="rotate(0 160 95)" fill="none" stroke="#36d399" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="160" cy="127" rx="25" ry="38"/>
+                <path d="M160 91V53M119 52h82M137 52l23 18 23-18"/>
+                <path d="M143 88h34l-8 20h-18z" fill="#36d399" stroke="none"/>
+              </g>
+            </svg>
+          </div>
+          <div class="tilt-card">
+            <div class="tilt-title">Dốc lên / xuống (Pitch)</div>
+            <div class="tilt-value"><span id="imu-pitch">--</span>°</div>
+            <svg class="tilt-svg" viewBox="0 0 320 180" role="img" aria-label="Mô phỏng xe máy trên đường dốc">
+              <g id="pitchScene" transform="rotate(0 160 115)">
+                <line x1="20" y1="145" x2="300" y2="145" stroke="#64748b" stroke-width="4"/>
+                <g fill="none" stroke="#36d399" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="92" cy="116" r="25"/>
+                  <circle cx="226" cy="116" r="25"/>
+                  <path d="M92 116l42-46 38 46H92l25-36h39l27 36M134 70h-20l-12-17M172 116l19-52 17-8M185 55h28"/>
+                  <path d="M127 70l12-16 31 5-12 15z" fill="#36d399"/>
+                </g>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="imu-telemetry">
+          <div>Gia tốc: <span id="imu-accel">--</span> m/s²</div>
+          <div>Vận tốc góc: <span id="imu-gyro">--</span> rad/s</div>
+          <div>Nhiệt độ IMU: <span id="imu-temp">--</span> °C</div>
         </div>
       </section>
 
