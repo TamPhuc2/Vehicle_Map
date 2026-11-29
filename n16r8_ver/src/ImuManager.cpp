@@ -1,12 +1,14 @@
 #include "ImuManager.h"
 
+#include <LittleFS.h>
 #include <Wire.h>
 #include <cmath>
 #include <esp_task_wdt.h>
+#include <esp_heap_caps.h>
 
-#include "AlertManager.h"
 #include "GpsManager.h"
 #include "PinConfig.h"
+#include "SyncGuards.h"
 
 namespace {
 constexpr uint8_t kMpuAddresses[] = {0x68, 0x69};
@@ -40,6 +42,10 @@ ImuManager::~ImuManager() {
         vSemaphoreDelete(_mutex);
         _mutex = nullptr;
     }
+    if (_blackboxBuffer != nullptr) {
+        heap_caps_free(_blackboxBuffer);
+        _blackboxBuffer = nullptr;
+    }
 }
 
 bool ImuManager::begin() {
@@ -49,6 +55,17 @@ bool ImuManager::begin() {
             Serial.println("[IMU] ERROR: Failed to create mutex!");
             return false;
         }
+    }
+
+    // Allocate crash blackbox ring buffer in PSRAM
+    _blackboxBuffer = static_cast<BlackboxSample*>(
+        heap_caps_malloc(sizeof(BlackboxSample) * kBlackboxSize, MALLOC_CAP_SPIRAM));
+    if (_blackboxBuffer != nullptr) {
+        Serial.printf("[IMU] Blackbox ring buffer allocated in PSRAM (%u samples, ~%u KB)\n",
+                      static_cast<unsigned>(kBlackboxSize),
+                      static_cast<unsigned>(sizeof(BlackboxSample) * kBlackboxSize / 1024));
+    } else {
+        Serial.println("[IMU] WARNING: Failed to allocate blackbox buffer in PSRAM — blackbox disabled.");
     }
 
     const BaseType_t res = xTaskCreatePinnedToCore(
@@ -310,6 +327,19 @@ void ImuManager::runTask() {
         _angleFilter.update(data.ax, data.ay, data.az, data.gx, data.gy, data.gz, dtSec, data.roll, data.pitch);
         data.valid = true;
 
+        // Push sample to crash blackbox ring buffer (PSRAM) at 50 Hz
+        if (_blackboxBuffer != nullptr) {
+            float speedKmh = 0.0f;
+            double lat = 0.0, lon = 0.0;
+            if (_gps != nullptr) {
+                const GpsSnapshot snap = _gps->snapshot();
+                speedKmh = snap.speedKmh;
+                lat = snap.latitude;
+                lon = snap.longitude;
+            }
+            pushBlackboxSample(data, speedKmh, lat, lon);
+        }
+
         // Evaluate fall conditions under mutex
         evaluateFall(data, now);
 
@@ -346,7 +376,9 @@ void ImuManager::evaluateFall(ImuData& current, uint32_t now) {
         xSemaphoreGive(_mutex);
     }
 
-    if (shouldDispatch && _alertManager != nullptr) {
+    // Store event and raise _fallPending so Core 1 (main loop) starts the 30s SOS countdown.
+    // The actual alert (Zalo) is sent only after the countdown expires via confirmFallAlert().
+    if (shouldDispatch) {
         AlertEvent event{};
         snprintf(event.event, sizeof(event.event), "Fall Detected (Roll: %.0f deg)", current.roll);
 
@@ -360,7 +392,9 @@ void ImuManager::evaluateFall(ImuData& current, uint32_t now) {
             }
         }
         snprintf(event.status, sizeof(event.status), "Auto-Triggered by IMU");
-        _alertManager->triggerAlert(event);
+        _pendingAlertEvent = event;
+        _fallPending.store(true, std::memory_order_release);
+        Serial.println("[IMU] Fall pending — waiting for SOS countdown on Core 1.");
     }
 }
 
@@ -404,5 +438,78 @@ void ImuManager::clearFallAlert() {
     } else {
         _fallAlertActive.store(false, std::memory_order_release);
     }
-    Serial.println("[IMU] User manually cleared fall alert.");
+    _fallPending.store(false, std::memory_order_release);
+    _alertDispatched = false;
+    Serial.println("[IMU] Fall alert cleared (user cancelled or manually reset).");
+}
+
+bool ImuManager::isFallPending() const {
+    return _fallPending.load(std::memory_order_acquire);
+}
+
+void ImuManager::confirmFallAlert() {
+    // Save crash blackbox to LittleFS before sending the Zalo alert
+    saveBlackboxToFile();
+
+    _fallPending.store(false, std::memory_order_release);
+
+    if (_alertManager != nullptr) {
+        _alertManager->triggerAlert(_pendingAlertEvent);
+        Serial.println("[IMU] Fall alert confirmed — Zalo notification triggered.");
+    }
+}
+
+void ImuManager::pushBlackboxSample(const ImuData& data, float speedKmh, double lat, double lon) {
+    // Called from ImuTask (Core 0) only — no mutex needed for ring buffer itself
+    const float absAccel = sqrtf(data.ax * data.ax + data.ay * data.ay + data.az * data.az);
+    _blackboxBuffer[_blackboxHead] = {
+        data.roll, data.pitch, absAccel, speedKmh, lat, lon,
+        static_cast<uint32_t>(millis())
+    };
+    _blackboxHead = (_blackboxHead + 1) % kBlackboxSize;
+    if (_blackboxHead == 0) _blackboxFull = true;
+}
+
+void ImuManager::saveBlackboxToFile() {
+    if (_blackboxBuffer == nullptr) {
+        Serial.println("[IMU] Blackbox buffer not allocated — skipping save.");
+        return;
+    }
+
+    FsLock fsLock(pdMS_TO_TICKS(2000));
+    if (!fsLock.locked()) {
+        Serial.println("[IMU] Blackbox: cannot acquire FsLock — skipping save.");
+        return;
+    }
+
+    // Create /blackbox directory if needed
+    if (!LittleFS.exists("/blackbox")) {
+        LittleFS.mkdir("/blackbox");
+    }
+
+    File f = LittleFS.open("/blackbox/last_crash.json", FILE_WRITE);
+    if (!f) {
+        Serial.println("[IMU] Blackbox: failed to open /blackbox/last_crash.json for writing.");
+        return;
+    }
+
+    // Determine chronological start index
+    const size_t total = _blackboxFull ? kBlackboxSize : _blackboxHead;
+    const size_t start = _blackboxFull ? _blackboxHead : 0;
+
+    f.print("[\n");
+    for (size_t i = 0; i < total; i++) {
+        const size_t idx = (start + i) % kBlackboxSize;
+        const BlackboxSample& s = _blackboxBuffer[idx];
+        f.printf("  {\"t\":%lu,\"roll\":%.2f,\"pitch\":%.2f,\"accel\":%.2f,\"spd\":%.1f,\"lat\":%.6f,\"lon\":%.6f}%s\n",
+                 static_cast<unsigned long>(s.timestampMs),
+                 s.roll, s.pitch, s.absAccel, s.speedKmh,
+                 s.lat, s.lon,
+                 (i + 1 < total) ? "," : "");
+    }
+    f.print("]\n");
+    f.close();
+
+    Serial.printf("[IMU] Blackbox saved: %u samples → /blackbox/last_crash.json\n",
+                  static_cast<unsigned>(total));
 }

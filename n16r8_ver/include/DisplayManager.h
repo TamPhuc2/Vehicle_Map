@@ -22,6 +22,8 @@ public:
     void showMediaPlaceholder();
     void showError(const String& message);
     void showStatus(const String& title, const String& detail, uint16_t color = TFT_CYAN);
+    // SOS countdown screen: secondsLeft=remaining time, cancelled=true shows green "HUY" message
+    void showSosCountdown(int secondsLeft, bool cancelled = false);
     bool drawJpeg(const uint8_t* data, size_t length);
     bool drawJpegFile(const String& path, bool setMediaMode = true);
     int32_t width() const { return DisplayConfig::kWidth; }

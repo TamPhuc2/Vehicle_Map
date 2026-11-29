@@ -18,7 +18,7 @@
 
 namespace {
 // Native 1x navigation scale: roads and labels remain easy to read.
-constexpr uint8_t kMapZoom = 16;
+// Runtime zoom is stored in NavigationMapManager::_mapZoom (default 16, range 15-17).
 constexpr int32_t kTileSize = 256;
 constexpr int32_t kMapSpriteSize = 400;     // 400x400 map canvas in PSRAM (diagonal coverage)
 constexpr int32_t kMapSpriteCenter = 200;   // Center pivot of map sprite
@@ -332,7 +332,7 @@ void NavigationMapManager::begin() {
     }
     _started = true;
     Serial.printf("ESP32-S3 Pure-RAM Heading-Up Navigation Map ready: CARTO Voyager z%u, %u RAM tiles cache (Ping-Pong PSRAM)\n",
-                  kMapZoom, kPsramTileCacheSize);
+                  _mapZoom, kPsramTileCacheSize);
 }
 
 void NavigationMapManager::onNavigation(const NavigationData& data) {
@@ -487,7 +487,7 @@ bool NavigationMapManager::collectVisibleTiles(TileKey* tiles,
     double centerWorldY = 0.0;
     project(_navigation.latitude,
             _navigation.longitude,
-            kMapZoom,
+            _mapZoom,
             centerWorldX,
             centerWorldY);
     if (!isfinite(centerWorldX) || !isfinite(centerWorldY)) return false;
@@ -499,7 +499,7 @@ bool NavigationMapManager::collectVisibleTiles(TileKey* tiles,
     const int32_t maximumRawX = static_cast<int32_t>(floor((viewportWorldX + kMapSpriteSize - 1) / kTileSize));
     const int32_t minimumY = static_cast<int32_t>(floor(viewportWorldY / kTileSize));
     const int32_t maximumY = static_cast<int32_t>(floor((viewportWorldY + kMapSpriteSize - 1) / kTileSize));
-    const int32_t tileCount = 1L << kMapZoom;
+    const int32_t tileCount = 1L << _mapZoom;
 
     count = 0;
     for (int32_t y = minimumY; y <= maximumY; ++y) {
@@ -508,7 +508,7 @@ bool NavigationMapManager::collectVisibleTiles(TileKey* tiles,
             if (count >= kMaximumVisibleTiles) return false;
             int32_t wrappedX = rawX % tileCount;
             if (wrappedX < 0) wrappedX += tileCount;
-            tiles[count++] = TileKey{wrappedX, y, kMapZoom};
+            tiles[count++] = TileKey{wrappedX, y, _mapZoom};
         }
     }
 
@@ -517,7 +517,7 @@ bool NavigationMapManager::collectVisibleTiles(TileKey* tiles,
     centerTile = TileKey{
         centerX,
         static_cast<int32_t>(floor(centerWorldY / kTileSize)),
-        kMapZoom};
+        _mapZoom};
     return count > 0;
 }
 
@@ -528,7 +528,7 @@ bool NavigationMapManager::renderMap() {
     double centerWorldY = 0.0;
     project(_navigation.latitude,
             _navigation.longitude,
-            kMapZoom,
+            _mapZoom,
             centerWorldX,
             centerWorldY);
 
@@ -538,7 +538,7 @@ bool NavigationMapManager::renderMap() {
     const int32_t maximumRawX = static_cast<int32_t>(floor((viewportWorldX + kMapSpriteSize - 1) / kTileSize));
     const int32_t minimumY = static_cast<int32_t>(floor(viewportWorldY / kTileSize));
     const int32_t maximumY = static_cast<int32_t>(floor((viewportWorldY + kMapSpriteSize - 1) / kTileSize));
-    const int32_t tileCount = 1L << kMapZoom;
+    const int32_t tileCount = 1L << _mapZoom;
 
     // 1. Draw tiles onto _mapSprite (North-Up orientation centered at 200, 200)
     _mapSprite.fillScreen(0x18C3); // Road land tint
@@ -548,7 +548,7 @@ bool NavigationMapManager::renderMap() {
         for (int32_t rawX = minimumRawX; rawX <= maximumRawX; ++rawX) {
             int32_t wrappedX = rawX % tileCount;
             if (wrappedX < 0) wrappedX += tileCount;
-            const TileKey tile{wrappedX, y, kMapZoom};
+            const TileKey tile{wrappedX, y, _mapZoom};
 
             lgfx::LGFX_Sprite* cachedSprite = nullptr;
             if (getCachedTileSprite(tile, cachedSprite) && cachedSprite != nullptr) {
@@ -614,7 +614,7 @@ void NavigationMapManager::drawRoute(double viewportWorldX, double viewportWorld
         for (size_t index = start; index < points.size(); ++index) {
             double worldX = 0.0;
             double worldY = 0.0;
-            project(points[index].latitude, points[index].longitude, kMapZoom, worldX, worldY);
+            project(points[index].latitude, points[index].longitude, _mapZoom, worldX, worldY);
             const int32_t x = static_cast<int32_t>(round(worldX - viewportWorldX));
             const int32_t y = static_cast<int32_t>(round(worldY - viewportWorldY));
             if (previousValid) {
@@ -889,16 +889,16 @@ void NavigationMapManager::queueMissingTile(const TileKey* tiles,
             const size_t idx = nearestIdx + ((_lookAheadCursor - nearestIdx + step) % span);
             double worldX = 0.0;
             double worldY = 0.0;
-            project(points[idx].latitude, points[idx].longitude, kMapZoom, worldX, worldY);
+            project(points[idx].latitude, points[idx].longitude, _mapZoom, worldX, worldY);
             if (!isfinite(worldX) || !isfinite(worldY)) continue;
 
-            const int32_t tileCount = 1L << kMapZoom;
+            const int32_t tileCount = 1L << _mapZoom;
             int32_t rawX = static_cast<int32_t>(floor(worldX / kTileSize)) % tileCount;
             if (rawX < 0) rawX += tileCount;
             const int32_t rawY = static_cast<int32_t>(floor(worldY / kTileSize));
             if (rawY < 0 || rawY >= tileCount) continue;
 
-            const TileKey aheadTile{rawX, rawY, kMapZoom};
+            const TileKey aheadTile{rawX, rawY, _mapZoom};
             if (sameTile(lastCheckedTile, aheadTile)) {
                 continue;
             }
@@ -1210,6 +1210,18 @@ bool NavigationMapManager::downloadTile(const TileKey& tile,
 
     receivedBytes = total;
     return true;
+}
+
+void NavigationMapManager::cycleZoom() {
+    // Near(17) → Medium(16) → Far(15) → Near(17)
+    if (_mapZoom >= 17) {
+        _mapZoom = 15;
+    } else {
+        _mapZoom++;
+    }
+    requestCacheInvalidation(); // Flush tile cache for new zoom level
+    const char* label = (_mapZoom == 17) ? "Near" : (_mapZoom == 16) ? "Medium" : "Far";
+    Serial.printf("[MAP] Zoom changed to %u (%s)\n", _mapZoom, label);
 }
 
 #endif

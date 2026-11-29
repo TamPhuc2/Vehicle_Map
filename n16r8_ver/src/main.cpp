@@ -52,6 +52,15 @@ ConnectionManager connectionManager(
 namespace {
 bool s_mediaDismissedByUser = false;
 
+// ── SOS Countdown State (Core 1 / loop()) ────────────────────────────────────
+// When ImuManager sets isFallPending(), main loop starts a 30s countdown.
+// User holds button 3s to cancel; after 30s alert is confirmed and sent via Zalo.
+static bool s_sosActive = false;
+static uint32_t s_sosTriggerMs = 0;
+constexpr uint32_t kSosCountdownMs = 30000; // 30 seconds before Zalo alert fires
+constexpr uint32_t kSosCancelHoldMs = 3000; // 3 seconds hold to cancel
+// ─────────────────────────────────────────────────────────────────────────────
+
 bool isNavigationActiveState(RouteState routeState) {
     return routeState == RouteState::WaitingGps ||
            routeState == RouteState::Requesting ||
@@ -219,6 +228,74 @@ void loop() {
     const RouteState routeState = routeManager.state();
     const bool navigationActive = isNavigationActiveState(routeState);
 
+    // ── SOS Countdown: triggered when ImuManager confirms a fall ─────────────
+    // Fall is detected on Core 0 (ImuTask). isFallPending() is an atomic flag.
+    // The 30s countdown runs here on Core 1 to keep the UI responsive.
+    static int s_lastSosSeconds = -1;
+    if (imuManager.isFallPending() && !s_sosActive) {
+        s_sosActive = true;
+        s_sosTriggerMs = millis();
+        s_lastSosSeconds = -1;
+        Serial.println("[SOS] Fall pending — starting 30s countdown.");
+    }
+
+    if (s_sosActive) {
+        auto restoreNormalDisplay = [&]() {
+            s_lastSosSeconds = -1;
+            if (navigationActive) {
+                const NavigationData navData = routeManager.currentNavigation();
+                modeController.onNavigation(navData, false, true);
+#if defined(MOTOMAP_NAV_MAP)
+                navigationMapManager.onNavigation(navData);
+#endif
+            } else if (internetOk) {
+                modeController.onIdle(connectionManager.webAddress());
+            } else {
+                modeController.onIdle("Chua ket noi Wi-Fi");
+            }
+        };
+
+        // Check if alert was cleared remotely via Web UI (/api/imu/clear-alert)
+        if (!imuManager.isFallPending()) {
+            Serial.println("[SOS] Fall alert cleared remotely — cancelling countdown.");
+            s_sosActive = false;
+            restoreNormalDisplay();
+            delay(2);
+            return;
+        }
+
+        const uint32_t elapsed = millis() - s_sosTriggerMs;
+        const int secondsLeft = max<int>(0, static_cast<int>((kSosCountdownMs - elapsed) / 1000));
+
+        // Redraw SOS screen only when the countdown second changes (prevents SPI flicker)
+        if (secondsLeft != s_lastSosSeconds) {
+            s_lastSosSeconds = secondsLeft;
+            displayManager.showSosCountdown(secondsLeft);
+        }
+
+        // Check if user holds button for 3s to cancel
+        if (buttonManager.isHeldFor(kSosCancelHoldMs)) {
+            Serial.println("[SOS] User held button — CANCELLED!");
+            imuManager.clearFallAlert();
+            s_sosActive = false;
+            displayManager.showSosCountdown(0, true); // Show green "DA HUY" message
+            delay(2000);                               // Keep green screen for 2s
+            restoreNormalDisplay();
+        } else if (elapsed >= kSosCountdownMs) {
+            // Countdown expired — confirm alert (saves blackbox + sends Zalo)
+            Serial.println("[SOS] Countdown expired — confirming fall alert!");
+            imuManager.confirmFallAlert();
+            s_sosActive = false;
+            displayManager.showStatus("SOS DA GUI", "Da gui canh bao qua Zalo", TFT_RED);
+            delay(2000);
+            restoreNormalDisplay();
+        }
+
+        delay(2);
+        return; // Skip all normal processing during SOS countdown
+    }
+    // ─────────────────────────────────────────────────────────────────────────
+
     static uint32_t s_lastLedUpdate = 0;
     if (millis() - s_lastLedUpdate >= 100) {
         s_lastLedUpdate = millis();
@@ -255,6 +332,12 @@ void loop() {
                 modeController.onMedia(true);
             }
         }
+#if defined(MOTOMAP_NAV_MAP)
+        else {
+            // During navigation: single press cycles zoom Near/Medium/Far
+            navigationMapManager.cycleZoom();
+        }
+#endif
     }
 
     if (!navigationActive && !s_mediaDismissedByUser && mediaManager.hasAnimation() && !mediaManager.hasTestImage()) {

@@ -349,6 +349,10 @@
               <a href="/api/imu" target="_blank" class="dev-link">/api/imu ↗</a>
             </div>
             <div>
+              <span class="metric-label">Hộp đen Tai nạn</span>
+              <a href="/api/blackbox" target="_blank" class="dev-link">/api/blackbox ↗</a>
+            </div>
+            <div>
               <span class="metric-label">Cấu hình Alert</span>
               <a href="/api/alert-config" target="_blank" class="dev-link">/api/alert-config ↗</a>
             </div>
@@ -411,6 +415,66 @@
           <div>Gia tốc: <span id="imu-accel">--</span> m/s²</div>
           <div>Vận tốc góc: <span id="imu-gyro">--</span> rad/s</div>
           <div>Nhiệt độ IMU: <span id="imu-temp">--</span> °C</div>
+        </div>
+      </section>
+
+      <!-- Hộp đen Tai nạn (Crash Blackbox Ring Buffer trong PSRAM) -->
+      <section id="blackbox-card" class="card hidden">
+        <div class="card-heading">
+          <h2>Hộp đen Tai nạn (Crash Blackbox)</h2>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <span class="tag">Nhà phát triển</span>
+            <span id="blackbox-status-pill" class="status-pill">Chưa có dữ liệu</span>
+          </div>
+        </div>
+        <p class="muted">Biểu đồ chuỗi thời gian 30 giây gần nhất (50 Hz) được đóng băng từ PSRAM Ring Buffer khi xác nhận tai nạn.</p>
+
+        <div id="blackbox-summary" class="blackbox-metrics">
+          <div class="blackbox-metric">
+            <span class="metric-label">Số mẫu</span>
+            <strong id="bb-samples">0</strong>
+          </div>
+          <div class="blackbox-metric">
+            <span class="metric-label">Nghiêng Max</span>
+            <strong id="bb-max-angle">--°</strong>
+          </div>
+          <div class="blackbox-metric">
+            <span class="metric-label">Gia tốc |a| Max</span>
+            <strong id="bb-max-accel">-- m/s²</strong>
+          </div>
+          <div class="blackbox-metric">
+            <span class="metric-label">Tốc độ Max</span>
+            <strong id="bb-max-speed">-- km/h</strong>
+          </div>
+        </div>
+
+        <div id="blackbox-charts" class="blackbox-charts-stack">
+          <div class="blackbox-chart-wrap">
+            <div class="blackbox-chart-title">
+              <span>1. Góc nghiêng trước tai nạn (°)</span>
+              <span class="blackbox-legend"><i style="background:#36d399"></i>Roll &nbsp; <i style="background:#f1bf57"></i>Pitch</span>
+            </div>
+            <canvas id="bb-chart-angle" class="blackbox-canvas" width="660" height="150"></canvas>
+          </div>
+          <div class="blackbox-chart-wrap">
+            <div class="blackbox-chart-title">
+              <span>2. Gia tốc va chạm |a| (m/s²)</span>
+              <span class="blackbox-legend"><i style="background:#e66a6a"></i>|a| (9.81 ≈ 1G)</span>
+            </div>
+            <canvas id="bb-chart-accel" class="blackbox-canvas" width="660" height="130"></canvas>
+          </div>
+          <div class="blackbox-chart-wrap">
+            <div class="blackbox-chart-title">
+              <span>3. Tốc độ xe (km/h)</span>
+              <span class="blackbox-legend"><i style="background:#38bdf8"></i>Speed</span>
+            </div>
+            <canvas id="bb-chart-speed" class="blackbox-canvas" width="660" height="120"></canvas>
+          </div>
+        </div>
+
+        <div class="button-row" style="margin-top:12px;">
+          <button id="blackbox-refresh-btn" class="button button-secondary" type="button">Tải lại biểu đồ</button>
+          <button id="blackbox-clear-btn" class="button button-danger" type="button">Xóa hộp đen</button>
         </div>
       </section>
 

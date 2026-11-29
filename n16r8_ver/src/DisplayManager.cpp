@@ -368,6 +368,91 @@ void DisplayManager::showIdle(const String& detail) {
     _display.drawFastHLine(82, 221, 156, kTrace);
 }
 
+void DisplayManager::showSosCountdown(int secondsLeft, bool cancelled) {
+    // ── SOS Countdown Screen ─────────────────────────────────────────────────
+    // Shown on Core 1 when fall is detected, before Zalo alert is sent.
+    // User can hold button 3s to cancel. After 30s, alert is confirmed.
+    // ─────────────────────────────────────────────────────────────────────────
+    if (cancelled) {
+        // Green full-screen "CANCELLED" confirmation shown for ~2s then caller returns to normal
+        _display.fillScreen(0x07E0); // pure green
+        _display.setTextColor(TFT_BLACK, 0x07E0);
+        _display.setTextSize(2);
+        const String msgA = "DA HUY!";
+        _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(msgA)) / 2), 90);
+        _display.print(msgA);
+        _display.setTextSize(1);
+        const String msgB = "Khong gui canh bao tai nan.";
+        _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(msgB)) / 2), 125);
+        _display.print(msgB);
+        return;
+    }
+
+    // Red warning background
+    constexpr uint16_t kDarkRed = 0x7800;
+    constexpr uint16_t kBrightRed = 0xF800;
+    _display.fillScreen(kDarkRed);
+
+    // Top pulsing border line
+    _display.drawFastHLine(0, 0, kWidth, kBrightRed);
+    _display.drawFastHLine(0, 1, kWidth, kBrightRed);
+    _display.drawFastHLine(0, kHeight - 2, kWidth, kBrightRed);
+    _display.drawFastHLine(0, kHeight - 1, kWidth, kBrightRed);
+
+    // "⚠ CANH BAO TE NGA ⚠" header
+    _display.setTextColor(TFT_YELLOW, kDarkRed);
+    _display.setTextSize(1);
+    const String header = "!! CANH BAO TE NGA !!";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(header)) / 2), 10);
+    _display.print(header);
+
+    // Separator
+    _display.drawFastHLine(16, 24, kWidth - 32, TFT_YELLOW);
+
+    // Main question
+    _display.setTextColor(TFT_WHITE, kDarkRed);
+    _display.setTextSize(1);
+    const String q1 = "Ban co dang bi tai nan?";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(q1)) / 2), 32);
+    _display.print(q1);
+
+    // Large countdown number (centered, size 6 = ~48px tall)
+    _display.setTextColor(TFT_WHITE, kDarkRed);
+    _display.setTextSize(6);
+    const String countStr = String(secondsLeft);
+    const int32_t numW = _display.textWidth(countStr);
+    _display.fillRect((kWidth - numW) / 2 - 4, 50, numW + 8, 60, kDarkRed); // clear area
+    _display.setCursor(max<int32_t>(0, (kWidth - numW) / 2), 50);
+    _display.print(countStr);
+
+    // Separator
+    _display.drawFastHLine(16, 118, kWidth - 32, 0xF400);
+
+    // Instructions
+    _display.setTextColor(TFT_YELLOW, kDarkRed);
+    _display.setTextSize(1);
+    const String inst1 = "Giu nut 3 giay de HUY";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(inst1)) / 2), 128);
+    _display.print(inst1);
+
+    const String inst2 = "Sau " + String(secondsLeft) + "s se tu dong gui canh bao";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(inst2)) / 2), 148);
+    _display.print(inst2);
+
+    // Zalo label at bottom
+    _display.setTextColor(0xFDA0, kDarkRed); // orange
+    _display.setTextSize(1);
+    const String zaLabel = "-> Gui qua ZALO <-";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(zaLabel)) / 2), 175);
+    _display.print(zaLabel);
+
+    // Progress bar (red shrinking → indicates urgency)
+    const int32_t barW = max<int32_t>(0, (kWidth - 32) * secondsLeft / 30);
+    _display.fillRect(16, 198, kWidth - 32, 10, 0x3800); // bar background (dark red)
+    _display.fillRect(16, 198, barW, 10, kBrightRed);    // remaining time bar
+    _display.drawRect(16, 198, kWidth - 32, 10, TFT_YELLOW); // border
+}
+
 void DisplayManager::showMediaPlaceholder() {
     _mode = DeviceMode::Media;
     _showingQr = false;

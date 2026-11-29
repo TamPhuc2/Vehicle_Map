@@ -7,6 +7,9 @@
 # Secret env & keys
 data/env.js
 *.env
+.env
+.env.*
+.note/
 doc_env
 
 # Local onboarding docs

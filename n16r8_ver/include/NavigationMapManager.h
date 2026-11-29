@@ -28,6 +28,9 @@ public:
     bool showingMap() const;
     String lastError() const;
 
+    // Cycle map zoom: Near(17) → Medium(16) → Far(15) → Near(17)
+    void cycleZoom();
+
     struct TileKey {
         int32_t x = 0;
         int32_t y = 0;
@@ -85,6 +88,8 @@ private:
     uint32_t _gpsLostSinceMs = 0;
     bool _gpsLostNoticeShown = false;
     String _lastError;
+
+    uint8_t _mapZoom = 16; // Runtime zoom: 15=Far, 16=Medium, 17=Near
 
     TileKey _failedTile;
     bool _failedTileValid = false;

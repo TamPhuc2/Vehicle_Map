@@ -521,6 +521,65 @@ input[type="text"]:focus, input[type="password"]:focus, input[type="url"]:focus 
   accent-color: var(--primary);
 }
 
+/* ==================== CRASH BLACKBOX CHARTS ==================== */
+.blackbox-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.blackbox-metric {
+  background: #0b141b;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.blackbox-metric strong {
+  font-size: 1.02rem;
+  color: var(--text);
+}
+.blackbox-charts-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.blackbox-chart-wrap {
+  background: #081015;
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  padding: 10px;
+}
+.blackbox-chart-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.blackbox-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+}
+.blackbox-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+}
+.blackbox-canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
 @media (max-width: 480px) {
   .input-row { align-items: stretch; }
   .input-row .button { padding-inline: 11px; }
