@@ -5,6 +5,7 @@
 
 #include <LittleFS.h>
 #include <TJpg_Decoder.h>
+#include <WiFi.h>
 
 namespace {
 constexpr int32_t kWidth = DisplayConfig::kWidth;
@@ -233,6 +234,22 @@ void DisplayManager::showIdle(const String& detail) {
     DEBUG_LOG("DISPLAY", "showIdle: detail='%s', isWebUrl=%d, showingQr=%d",
               detail.c_str(), isWebUrl ? 1 : 0, _showingQr ? 1 : 0);
 
+    // Helper to render Wi-Fi status in the top-right header without overlapping "MOTOMAP S3"
+    const auto drawWifiHeaderBadge = [this](uint16_t connectedColor, uint16_t disconnectedColor) {
+        _display.setTextSize(1);
+        const bool wifiOk = (WiFi.status() == WL_CONNECTED) && (WiFi.SSID().length() > 0);
+        String label = wifiOk ? ("WiFi: " + tftSafeText(WiFi.SSID())) : String("Not connected WiFi");
+        constexpr int16_t kRightEdge = 308;
+        constexpr int16_t kMaxWidth = 156;
+        while (label.length() > 4 && _display.textWidth(label) > kMaxWidth) {
+            label.remove(label.length() - 1);
+        }
+        const int16_t x = max<int16_t>(150, kRightEdge - _display.textWidth(label));
+        _display.setTextColor(wifiOk ? connectedColor : disconnectedColor);
+        _display.setCursor(x, 25);
+        _display.print(label);
+    };
+
     // 1. Try to load the beautiful sci-fi background graphic (/ui/setup_background.jpg)
     const bool hasBgImage = drawJpegFile("/ui/setup_background.jpg", false);
     _mode = DeviceMode::Idle;
@@ -244,10 +261,7 @@ void DisplayManager::showIdle(const String& detail) {
         _display.setTextColor(0xFD20);
         _display.setCursor(22, 22);
         _display.print("MOTOMAP S3");
-        _display.setTextSize(1);
-        _display.setTextColor(0xF81F);
-        _display.setCursor(247, 25);
-        _display.print("SYS//READY");
+        drawWifiHeaderBadge(TFT_GREEN, 0xF81F);
 
         if (isWebUrl) {
             // =========================================================================
@@ -331,10 +345,7 @@ void DisplayManager::showIdle(const String& detail) {
     _display.setTextColor(kCyanNeon, kBackground);
     _display.setCursor(22, 22);
     _display.print("MOTOMAP S3");
-    _display.setTextSize(1);
-    _display.setTextColor(kMagentaNeon, kBackground);
-    _display.setCursor(247, 25);
-    _display.print("SYS//READY");
+    drawWifiHeaderBadge(TFT_GREEN, kMagentaNeon);
 
     if (isWebUrl) {
         const int16_t padSize = (kHeight >= 220) ? 166 : 110;
@@ -371,86 +382,57 @@ void DisplayManager::showIdle(const String& detail) {
 void DisplayManager::showSosCountdown(int secondsLeft, bool cancelled) {
     // ── SOS Countdown Screen ─────────────────────────────────────────────────
     // Shown on Core 1 when fall is detected, before Zalo alert is sent.
-    // User can hold button 3s to cancel. After 30s, alert is confirmed.
+    // Large, minimal text for quick glanceability on a 320x240 motorcycle TFT.
     // ─────────────────────────────────────────────────────────────────────────
     if (cancelled) {
-        // Green full-screen "CANCELLED" confirmation shown for ~2s then caller returns to normal
         _display.fillScreen(0x07E0); // pure green
         _display.setTextColor(TFT_BLACK, 0x07E0);
-        _display.setTextSize(2);
-        const String msgA = "DA HUY!";
-        _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(msgA)) / 2), 90);
+        _display.setTextSize(4);
+        const String msgA = "DA HUY";
+        _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(msgA)) / 2), 82);
         _display.print(msgA);
-        _display.setTextSize(1);
-        const String msgB = "Khong gui canh bao tai nan.";
-        _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(msgB)) / 2), 125);
+        _display.setTextSize(2);
+        const String msgB = "Khong gui SOS";
+        _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(msgB)) / 2), 140);
         _display.print(msgB);
         return;
     }
 
-    // Red warning background
     constexpr uint16_t kDarkRed = 0x7800;
     constexpr uint16_t kBrightRed = 0xF800;
     _display.fillScreen(kDarkRed);
 
-    // Top pulsing border line
-    _display.drawFastHLine(0, 0, kWidth, kBrightRed);
-    _display.drawFastHLine(0, 1, kWidth, kBrightRed);
-    _display.drawFastHLine(0, kHeight - 2, kWidth, kBrightRed);
-    _display.drawFastHLine(0, kHeight - 1, kWidth, kBrightRed);
+    // Thick warning border
+    _display.drawRect(0, 0, kWidth, kHeight, kBrightRed);
+    _display.drawRect(1, 1, kWidth - 2, kHeight - 2, kBrightRed);
 
-    // "⚠ CANH BAO TE NGA ⚠" header
+    // Big, short question
     _display.setTextColor(TFT_YELLOW, kDarkRed);
-    _display.setTextSize(1);
-    const String header = "!! CANH BAO TE NGA !!";
-    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(header)) / 2), 10);
-    _display.print(header);
-
-    // Separator
-    _display.drawFastHLine(16, 24, kWidth - 32, TFT_YELLOW);
-
-    // Main question
-    _display.setTextColor(TFT_WHITE, kDarkRed);
-    _display.setTextSize(1);
-    const String q1 = "Ban co dang bi tai nan?";
-    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(q1)) / 2), 32);
+    _display.setTextSize(3);
+    const String q1 = "BAN BI TAI NAN?";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(q1)) / 2), 18);
     _display.print(q1);
 
-    // Large countdown number (centered, size 6 = ~48px tall)
+    // Huge countdown number (size 7 = 56px tall)
     _display.setTextColor(TFT_WHITE, kDarkRed);
-    _display.setTextSize(6);
-    const String countStr = String(secondsLeft);
+    _display.setTextSize(7);
+    const String countStr = String(secondsLeft) + "s";
     const int32_t numW = _display.textWidth(countStr);
-    _display.fillRect((kWidth - numW) / 2 - 4, 50, numW + 8, 60, kDarkRed); // clear area
-    _display.setCursor(max<int32_t>(0, (kWidth - numW) / 2), 50);
+    _display.setCursor(max<int32_t>(0, (kWidth - numW) / 2), 64);
     _display.print(countStr);
 
-    // Separator
-    _display.drawFastHLine(16, 118, kWidth - 32, 0xF400);
-
-    // Instructions
+    // Short, large cancel instruction
     _display.setTextColor(TFT_YELLOW, kDarkRed);
-    _display.setTextSize(1);
-    const String inst1 = "Giu nut 3 giay de HUY";
-    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(inst1)) / 2), 128);
-    _display.print(inst1);
+    _display.setTextSize(2);
+    const String inst = "GIU NUT 3s DE HUY";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(inst)) / 2), 144);
+    _display.print(inst);
 
-    const String inst2 = "Sau " + String(secondsLeft) + "s se tu dong gui canh bao";
-    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(inst2)) / 2), 148);
-    _display.print(inst2);
-
-    // Zalo label at bottom
-    _display.setTextColor(0xFDA0, kDarkRed); // orange
-    _display.setTextSize(1);
-    const String zaLabel = "-> Gui qua ZALO <-";
-    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(zaLabel)) / 2), 175);
-    _display.print(zaLabel);
-
-    // Progress bar (red shrinking → indicates urgency)
+    // Thick progress bar
     const int32_t barW = max<int32_t>(0, (kWidth - 32) * secondsLeft / 30);
-    _display.fillRect(16, 198, kWidth - 32, 10, 0x3800); // bar background (dark red)
-    _display.fillRect(16, 198, barW, 10, kBrightRed);    // remaining time bar
-    _display.drawRect(16, 198, kWidth - 32, 10, TFT_YELLOW); // border
+    _display.fillRect(16, 188, kWidth - 32, 16, 0x3800);
+    _display.fillRect(16, 188, barW, 16, kBrightRed);
+    _display.drawRect(16, 188, kWidth - 32, 16, TFT_YELLOW);
 }
 
 void DisplayManager::showMediaPlaceholder() {

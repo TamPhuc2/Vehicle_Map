@@ -5,6 +5,7 @@
 #include <WiFi.h>
 #include <cfloat>
 #include <cstring>
+#include <esp_heap_caps.h>
 #include <esp_system.h>
 
 #include "GpsManager.h"
@@ -26,8 +27,9 @@ constexpr float kArrivalDistanceM = 25.0F;
 constexpr float kOffRouteDistanceM = 60.0F;
 constexpr uint8_t kOffRouteFixCount = 3;
 constexpr uint32_t kRouteTaskStack = 8192;
-constexpr UBaseType_t kRouteTaskPriority = 2;
+constexpr UBaseType_t kRouteTaskPriority = 1; // Below ImuTask(3), same as WebOtaTask(1) to prevent WDT starvation
 constexpr BaseType_t kRouteTaskCore = 0;
+constexpr size_t kMaxRouteResponseBytes = 256U * 1024U;
 
 class RouteLock {
 public:
@@ -523,11 +525,86 @@ bool RouteManager::fetchRouteInternal(const RouteFetchJob& job,
             continue;
         }
 
+        // Buffer the HTTP body in PSRAM with cooperative vTaskDelay yields so ArduinoJson
+        // never busy-waits byte-by-byte on WiFiClient::read() and starves Core 0 WDT.
+        const int contentLength = http.getSize();
+        if (contentLength > static_cast<int>(kMaxRouteResponseBytes)) {
+            lastError = String("osrm_") + server.name + "_too_large";
+            http.end();
+            continue;
+        }
+
+        const size_t allocSize = (contentLength > 0)
+            ? static_cast<size_t>(contentLength)
+            : kMaxRouteResponseBytes;
+        char* jsonBuf = static_cast<char*>(heap_caps_malloc(allocSize + 1, MALLOC_CAP_SPIRAM));
+        if (jsonBuf == nullptr) {
+            jsonBuf = static_cast<char*>(malloc(allocSize + 1));
+        }
+        if (jsonBuf == nullptr) {
+            lastError = String("osrm_") + server.name + "_oom";
+            http.end();
+            continue;
+        }
+
+        WiFiClient* stream = http.getStreamPtr();
+        size_t total = 0;
+        int remaining = contentLength;
+        uint32_t lastDataMs = millis();
+        bool readOk = true;
+
+        while (remaining != 0) {
+            if (OtaGuard::isActive()) {
+                readOk = false;
+                lastError = "ota_in_progress";
+                break;
+            }
+            const size_t available = stream->available();
+            if (available > 0) {
+                size_t request = available > 2048 ? 2048 : available;
+                if (remaining > 0 && request > static_cast<size_t>(remaining)) {
+                    request = static_cast<size_t>(remaining);
+                }
+                if (total + request > allocSize) {
+                    readOk = false;
+                    lastError = String("osrm_") + server.name + "_too_large";
+                    break;
+                }
+                const int received = stream->readBytes(reinterpret_cast<uint8_t*>(jsonBuf + total), request);
+                if (received <= 0) {
+                    readOk = false;
+                    lastError = String("osrm_") + server.name + "_read_failed";
+                    break;
+                }
+                total += static_cast<size_t>(received);
+                if (remaining > 0) remaining -= received;
+                lastDataMs = millis();
+                vTaskDelay(pdMS_TO_TICKS(1));
+                continue;
+            }
+            if (contentLength < 0 && !http.connected()) break;
+            if (millis() - lastDataMs > kRouteRequestTimeoutMs) {
+                readOk = false;
+                lastError = String("osrm_") + server.name + "_timeout";
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(5));
+        }
+        http.end();
+
+        if (!readOk || total == 0) {
+            free(jsonBuf);
+            if (!lastError.length()) lastError = String("osrm_") + server.name + "_empty";
+            Serial.printf("Route %s: download failed (%s)\n", server.name, lastError.c_str());
+            continue;
+        }
+        jsonBuf[total] = '\0';
+
         points.clear();
         steps.clear();
         String parseError;
-        const bool ok = parseRouteResponse(http.getStream(), points, steps, distanceM, durationS, parseError);
-        http.end();
+        const bool ok = parseRouteResponse(jsonBuf, total, points, steps, distanceM, durationS, parseError);
+        free(jsonBuf);
         if (!ok) {
             lastError = String("osrm_") + server.name + "_" + parseError;
             Serial.printf("Route %s: response parse failed (%s)\n", server.name, parseError.c_str());
@@ -546,7 +623,8 @@ bool RouteManager::fetchRouteInternal(const RouteFetchJob& job,
     return false;
 }
 
-bool RouteManager::parseRouteResponse(Stream& stream,
+bool RouteManager::parseRouteResponse(const char* payload,
+                                      size_t payloadLength,
                                       std::vector<RoutePoint>& points,
                                       std::vector<RouteStep>& steps,
                                       float& distanceM,
@@ -567,7 +645,8 @@ bool RouteManager::parseRouteResponse(Stream& stream,
     JsonDocument document;
     const DeserializationError jsonError = deserializeJson(
         document,
-        stream,
+        payload,
+        payloadLength,
         DeserializationOption::Filter(filter));
     if (jsonError) {
         error = String("osrm_json_") + jsonError.c_str();
@@ -805,8 +884,7 @@ void RouteManager::emitNavigation(NavigationState navigationState,
 }
 
 RouteState RouteManager::state() const {
-    RouteLock lock(_mutex);
-    return lock.locked() ? _state : RouteState::Idle;
+    return _state.load(std::memory_order_acquire);
 }
 
 DestinationData RouteManager::destination() const {

@@ -87,12 +87,10 @@ void confirmOtaBootValid() {
 void processPendingUiActions() {
     const RouteState routeState = routeManager.state();
     const bool navActive = isNavigationActiveState(routeState);
-    const bool activelyGuiding = (routeState == RouteState::Navigating ||
-                                  routeState == RouteState::OffRoute);
     UiAction action{};
     while (UiActionQueue::poll(action)) {
         if (action.type == UiActionType::ShowIdle) {
-            if (activelyGuiding) {
+            if (navActive) {
                 continue;
             }
         } else if (navActive && action.type != UiActionType::ShowStatus) {

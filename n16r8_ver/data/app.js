@@ -1580,8 +1580,8 @@
       let saved = 0;
       for (let i = 0; i < total; i++) {
         const { z, x, y } = downloadTiles[i];
-        const sub = ["a", "b", "c"][(x + y) % 3];
-        const tileUrl = `https://${sub}.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}.png`;
+        const sub = (x + y) & 3;
+        const tileUrl = `https://mt${sub}.google.com/vt/lyrs=m&x=${x}&y=${y}&z=${z}&hl=vi`;
         try {
           const tileRes = await fetch(tileUrl);
           if (tileRes.ok) {

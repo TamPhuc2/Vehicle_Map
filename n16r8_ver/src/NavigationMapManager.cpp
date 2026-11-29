@@ -23,12 +23,9 @@ constexpr int32_t kTileSize = 256;
 constexpr int32_t kMapSpriteSize = 400;     // 400x400 map canvas in PSRAM (diagonal coverage)
 constexpr int32_t kMapSpriteCenter = 200;   // Center pivot of map sprite
 
-// Marker position on screen (vehicle is placed slightly below center so driver sees ahead)
+// Marker position on screen (slightly below center so driver sees ahead)
 constexpr int16_t kMarkerX = DisplayConfig::kWidth / 2;
-constexpr int16_t kMarkerY = (DisplayConfig::kHeight / 2) + 18;
-
-constexpr int16_t kCompactBannerHeight = 50;
-constexpr int16_t kExpandedBannerHeight = 64;
+constexpr int16_t kMarkerY = (DisplayConfig::kHeight / 2) + 8;
 
 // High refresh rate enabled by ESP32-S3 PSRAM double buffering (no flicker)
 constexpr uint32_t kMinimumRenderIntervalMs = 50;
@@ -331,7 +328,7 @@ void NavigationMapManager::begin() {
         return;
     }
     _started = true;
-    Serial.printf("ESP32-S3 Pure-RAM Heading-Up Navigation Map ready: CARTO Voyager z%u, %u RAM tiles cache (Ping-Pong PSRAM)\n",
+    Serial.printf("ESP32-S3 Pure-RAM Heading-Up Navigation Map ready: Google Maps z%u, %u RAM tiles cache (Ping-Pong PSRAM)\n",
                   _mapZoom, kPsramTileCacheSize);
 }
 
@@ -396,7 +393,6 @@ void NavigationMapManager::loop(bool internetConnected) {
             _psramTileCache[i].valid = false;
         }
         _failedTileValid = false;
-        _showingMap = false;
         _lookAheadCursor = 0;
         _dirty = true;
     }
@@ -593,9 +589,10 @@ bool NavigationMapManager::renderMap() {
     drawNavigationOverlay();
 
     // 7. Push entire composed frame from PSRAM to display via DMA in 1 burst (Zero flicker!)
-    if (drawnTiles > 0) {
+    // If map was already visible (e.g. switching zoom), push route + zoom badge immediately while new tiles download.
+    if (drawnTiles > 0 || _showingMap) {
         _frameSprite.pushSprite(&_display->device(), 0, 0);
-        return true;
+        return drawnTiles > 0;
     }
 
     return false;
@@ -665,52 +662,27 @@ void NavigationMapManager::drawVehicleMarkerHeadingUp(int16_t x, int16_t y) {
 }
 
 void NavigationMapManager::drawNavigationOverlay() {
-    const uint16_t bannerColor = 0x0841;
-    const String road = tftSafeText(_navigation.roadName.length()
-        ? _navigation.roadName
-        : String("Unnamed road"));
-    const String instruction = String(maneuverInstruction(_navigation.maneuver)) + " " + road;
-    _frameSprite.setTextSize(2);
-    const bool needsSecondLine = _frameSprite.textWidth(instruction) > DisplayConfig::kWidth - 78;
-    const int16_t bannerHeight = needsSecondLine ? kExpandedBannerHeight : kCompactBannerHeight;
+    // Top turn-by-turn banner removed so the map uses the full display area.
 
-    _frameSprite.fillRect(0, 0, DisplayConfig::kWidth, bannerHeight, bannerColor);
-    _frameSprite.drawFastHLine(0, bannerHeight - 1, DisplayConfig::kWidth, TFT_CYAN);
-    drawManeuverIcon(_frameSprite, _navigation.maneuver, 7, needsSecondLine ? 6 : -3);
-
-    _frameSprite.setTextSize(2);
-    _frameSprite.setTextColor(TFT_WHITE, bannerColor);
-    _frameSprite.setCursor(56, 6);
-    _frameSprite.print(compactDistance(_navigation.distanceToTurnM));
-
-    if (needsSecondLine) {
-        _frameSprite.setTextSize(1);
-        _frameSprite.setTextColor(TFT_YELLOW, bannerColor);
-        _frameSprite.setCursor(56, 26);
-        _frameSprite.print(maneuverInstruction(_navigation.maneuver));
-        drawWrappedRoadName(road, 56, 40, DisplayConfig::kWidth - 62);
-    } else {
-        _frameSprite.setTextSize(1);
-        _frameSprite.setTextColor(TFT_YELLOW, bannerColor);
-        _frameSprite.setCursor(56, 26);
-        String singleLine = String(maneuverInstruction(_navigation.maneuver)) + " " + road;
-        while (singleLine.length() > 0 && _frameSprite.textWidth(singleLine) > DisplayConfig::kWidth - 62) {
-            singleLine.remove(singleLine.length() - 1);
-        }
-        _frameSprite.print(singleLine);
-    }
-
-    // Bottom status strip
+    // Compact bottom status strip + current zoom badge
     const int16_t bottomY = DisplayConfig::kHeight - 20;
     _frameSprite.fillRect(0, bottomY, DisplayConfig::kWidth, 20, 0x0841);
     _frameSprite.drawFastHLine(0, bottomY, DisplayConfig::kWidth, 0x2104);
     _frameSprite.setTextSize(1);
     _frameSprite.setTextColor(TFT_LIGHTGREY, 0x0841);
-    _frameSprite.setCursor(8, bottomY + 5);
+    _frameSprite.setCursor(8, bottomY + 6);
     _frameSprite.printf("%s | ETA %u min | %d km/h",
                         compactDistance(_navigation.remainingDistanceM).c_str(),
                         _navigation.etaSeconds / 60,
                         static_cast<int>(_navigation.speedKmh + 0.5F));
+
+    const char* zoomLabel = (_mapZoom >= 17) ? "Z17 Gan" : (_mapZoom == 16) ? "Z16 Vua" : "Z15 Xa";
+    const int16_t badgeW = 54;
+    const int16_t badgeX = DisplayConfig::kWidth - badgeW - 4;
+    _frameSprite.fillRoundRect(badgeX, bottomY + 2, badgeW, 16, 3, TFT_CYAN);
+    _frameSprite.setTextColor(TFT_BLACK, TFT_CYAN);
+    _frameSprite.setCursor(badgeX + 6, bottomY + 6);
+    _frameSprite.print(zoomLabel);
 }
 
 void NavigationMapManager::drawManeuverIcon(lgfx::LovyanGFX& target, Maneuver maneuver, int16_t x, int16_t y) {
@@ -812,8 +784,15 @@ void NavigationMapManager::showFallback() {
     _display->device().setCursor(70, 48);
     _display->device().print(compactDistance(_navigation.distanceToTurnM));
 
-    const String road = tftSafeText(_navigation.roadName.length() ? _navigation.roadName : "Unnamed road");
+    String road = tftSafeText(_navigation.roadName.length() ? _navigation.roadName : "Unnamed road");
     _display->device().setTextSize(2);
+    constexpr int16_t kMaxRoadWidth = DisplayConfig::kWidth - 78;
+    if (_display->device().textWidth(road) > kMaxRoadWidth) {
+        while (road.length() > 3 && _display->device().textWidth(road + "...") > kMaxRoadWidth) {
+            road.remove(road.length() - 1);
+        }
+        road += "...";
+    }
     _display->device().setTextColor(TFT_YELLOW, 0x0841);
     _display->device().setCursor(70, 80);
     _display->device().print(road);
@@ -821,7 +800,7 @@ void NavigationMapManager::showFallback() {
     _display->device().setTextSize(1);
     _display->device().setTextColor(TFT_LIGHTGREY, 0x0841);
     _display->device().setCursor(70, 115);
-    _display->device().print("Streaming online map tiles...");
+    _display->device().print(_navigation.gpsValid ? "Streaming online map tiles..." : "Waiting for GPS signal...");
 }
 
 void NavigationMapManager::showGpsLostOverlay() {
@@ -1107,18 +1086,18 @@ bool NavigationMapManager::downloadTile(const TileKey& tile,
         return false;
     }
 
-    const char subdomain = static_cast<char>('a' + ((tile.x + tile.y) % 3));
+    const int subdomain = static_cast<int>((tile.x + tile.y) & 3);
     String url;
     url.reserve(128);
-    url += "https://";
-    url += subdomain;
-    url += ".basemaps.cartocdn.com/rastertiles/voyager/";
-    url += String(tile.zoom);
-    url += '/';
+    url += "https://mt";
+    url += String(subdomain);
+    url += ".google.com/vt/lyrs=m&x=";
     url += String(tile.x);
-    url += '/';
+    url += "&y=";
     url += String(tile.y);
-    url += ".png";
+    url += "&z=";
+    url += String(tile.zoom);
+    url += "&hl=vi";
 
     WiFiClientSecure client;
     client.setInsecure();

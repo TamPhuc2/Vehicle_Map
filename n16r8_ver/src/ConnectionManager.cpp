@@ -352,10 +352,8 @@ void ConnectionManager::handleStationConnected() {
               _display, navAct ? 1 : 0, routeState, testImg ? 1 : 0, savedImg ? 1 : 0);
 
     if (_display != nullptr) {
-        const RouteState currentRs = _route != nullptr ? _route->state() : RouteState::Idle;
-        const bool activelyGuiding = (currentRs == RouteState::Navigating || currentRs == RouteState::OffRoute);
-        if (activelyGuiding) {
-            DEBUG_LOG("DISPLAY", "Suppressed showIdle because active turn-by-turn driving guidance is in progress.");
+        if (navAct) {
+            DEBUG_LOG("DISPLAY", "Suppressed showIdle because navigation is active.");
         } else if (testImg) {
             DEBUG_LOG("DISPLAY", "Suppressed showIdle because test image is active.");
         } else {
@@ -371,10 +369,8 @@ void ConnectionManager::handleStationDisconnected() {
 
     DEBUG_LOG("WIFI", "handleStationDisconnected: Reverting screen to standby/waiting mode...");
 
-    const RouteState currentRs = _route != nullptr ? _route->state() : RouteState::Idle;
-    const bool activelyGuiding = (currentRs == RouteState::Navigating || currentRs == RouteState::OffRoute);
-    if (activelyGuiding) {
-        DEBUG_LOG("DISPLAY", "Suppressed standby screen because active navigation is in progress.");
+    if (navigationActive()) {
+        DEBUG_LOG("DISPLAY", "Suppressed standby screen because navigation is active.");
         return;
     }
 

@@ -5,6 +5,7 @@
 #include <freertos/queue.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <atomic>
 #include <vector>
 
 #include "MotoMapTypes.h"
@@ -104,7 +105,7 @@ private:
     TaskHandle_t _routeTask = nullptr;
 
     DestinationData _destination;
-    RouteState _state = RouteState::Idle;
+    std::atomic<RouteState> _state{RouteState::Idle};
     std::vector<RoutePoint> _routePoints;
     std::vector<RouteStep> _routeSteps;
     size_t _currentStepIndex = 0;
@@ -138,7 +139,8 @@ private:
                             float& durationS,
                             char* outError,
                             size_t outErrorSize) const;
-    bool parseRouteResponse(Stream& stream,
+    bool parseRouteResponse(const char* payload,
+                            size_t payloadLength,
                             std::vector<RoutePoint>& points,
                             std::vector<RouteStep>& steps,
                             float& distanceM,
