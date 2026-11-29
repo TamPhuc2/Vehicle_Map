@@ -48,7 +48,7 @@ namespace PinConfig {
 #endif
 
 #ifndef PIN_BUTTON
-#define PIN_BUTTON 14  // Nut nhan roi (External button: GPIO 14 <-> GND, active LOW)
+#define PIN_BUTTON 14  // External pushbutton (GPIO 14 <-> GND, active LOW)
 #endif
 
 #ifndef PIN_RGB_LED
