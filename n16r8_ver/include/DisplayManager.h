@@ -18,7 +18,7 @@ public:
     void setMode(DeviceMode mode);
     void enterNavigationMode();
     void showNavigation(const NavigationData& data);
-    void showIdle(const String& detail = "Waiting for iPhone");
+    void showIdle(const String& detail = "Chua ket noi Wi-Fi");
     void showMediaPlaceholder();
     void showError(const String& message);
     void showStatus(const String& title, const String& detail, uint16_t color = TFT_CYAN);

@@ -92,7 +92,7 @@ void processPendingUiActions() {
         switch (action.type) {
             case UiActionType::ShowIdle:
                 s_mediaDismissedByUser = true;
-                modeController.onIdle(action.detail[0] ? String(action.detail) : String("Waiting for iPhone"));
+                modeController.onIdle(action.detail[0] ? String(action.detail) : String("Chua ket noi Wi-Fi"));
                 break;
 
             case UiActionType::EnterMediaMode:
@@ -130,7 +130,7 @@ void onNavigationUpdate(const NavigationData& data) {
             ? String("Arrived")
             : (connectionManager.internetConnected()
                 ? connectionManager.webAddress()
-                : String("Waiting for iPhone"));
+                : String("Chua ket noi Wi-Fi"));
         modeController.onIdle(detail);
         return;
     }
@@ -242,7 +242,7 @@ void loop() {
                 if (internetOk) {
                     modeController.onIdle(connectionManager.webAddress());
                 } else {
-                    modeController.onIdle("Waiting for iPhone");
+                    modeController.onIdle("Chua ket noi Wi-Fi");
                 }
             } else if (mediaManager.hasSavedImage()) {
                 s_mediaDismissedByUser = false;

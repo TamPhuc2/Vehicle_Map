@@ -29,7 +29,7 @@
 
 namespace {
 constexpr char kApSsid[] = "MotoMap-ESP32";
-constexpr char kApPassword[] = "motomap123";
+constexpr char kApPassword[] = "";
 constexpr char kMdnsName[] = "motomap";
 constexpr uint32_t kStationTimeoutMs = 20000;
 constexpr uint32_t kReconnectDelaysMs[] = {5000, 15000, 30000};
@@ -253,7 +253,7 @@ void ConnectionManager::startStation() {
     // This lets a phone change Wi-Fi credentials at 192.168.4.1 without first
     // taking the old router offline.
     WiFi.mode(WIFI_AP_STA);
-    WiFi.softAP(kApSsid, kApPassword);
+    WiFi.softAP(kApSsid, kApPassword[0] ? kApPassword : nullptr);
     startDnsServer();
     WiFi.begin(_stationSsid.c_str(), _stationPassword.c_str());
     _networkState = NetworkState::Connecting;
@@ -279,7 +279,7 @@ void ConnectionManager::startAccessPoint() {
                             _settings->loadWifi(_stationSsid, _stationPassword);
     WiFi.disconnect(true, false);
     WiFi.mode(hasStation ? WIFI_AP_STA : WIFI_AP);
-    WiFi.softAP(kApSsid, kApPassword);
+    WiFi.softAP(kApSsid, kApPassword[0] ? kApPassword : nullptr);
     startDnsServer();
     if (hasStation) {
         WiFi.begin(_stationSsid.c_str(), _stationPassword.c_str());
@@ -321,7 +321,7 @@ void ConnectionManager::stopDnsServer() {
 void ConnectionManager::handleStationConnected() {
     // Keep SoftAP running concurrently (WIFI_AP_STA)
     WiFi.mode(WIFI_AP_STA);
-    WiFi.softAP(kApSsid, kApPassword);
+    WiFi.softAP(kApSsid, kApPassword[0] ? kApPassword : nullptr);
     startDnsServer();
 
     // Trigger non-blocking SNTP time sync for TLS certificate verification & timestamps
@@ -392,7 +392,7 @@ void ConnectionManager::handleStationDisconnected() {
     }
 
     DEBUG_LOG("DISPLAY", "Station disconnected -> Queuing initial standby screen.");
-    UiActionQueue::pushIdle("Waiting for iPhone");
+    UiActionQueue::pushIdle("Chua ket noi Wi-Fi");
 }
 
 void ConnectionManager::scheduleStationSwitch(uint32_t delayMs) {
@@ -564,7 +564,7 @@ void ConnectionManager::configureRoutes() {
     });
     _server.on("/mode/idle", HTTP_POST, [this]() {
         if (_media != nullptr) _media->clearTestImage();
-        UiActionQueue::pushIdle("Waiting for iPhone");
+        UiActionQueue::pushIdle("Chua ket noi Wi-Fi");
         sendJson("{\"ok\":true,\"mode\":\"IDLE\"}");
     });
     _server.on("/media/frame", HTTP_POST, [this]() {

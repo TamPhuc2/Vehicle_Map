@@ -77,7 +77,7 @@ Equipped with an onboard GPS receiver, a 6-DoF inertial measurement unit (IMU), 
 | | SCL | **GPIO 7** | I2C Clock (SCL) |
 | | VCC / GND | 3V3 / GND | Power & Ground |
 | **Onboard RGB LED** | DATA | **GPIO 48** | WS2812 Addressable RGB LED |
-| **BOOT Button** | BOOT / KEY | **GPIO 0** | Onboard Button (Active LOW) |
+| **External Button (Nút rời)** | Pin 1 | **GPIO 14** | External Pushbutton (Pin 2 connects to GND) |
 
 ---
 
@@ -191,7 +191,7 @@ Thiết bị tích hợp module định vị vệ tinh GPS, cảm biến đo chu
 | | SCL | **GPIO 7** | Xung nhịp I2C (SCL) |
 | | VCC / GND | 3V3 / GND | Nguồn & Mass |
 | **LED RGB tích hợp** | DATA | **GPIO 48** | LED RGB WS2812 điều khiển màu |
-| **Nút nhấn BOOT** | BOOT / KEY | **GPIO 0** | Nút bấm tích hợp trên mạch |
+| **Nút nhấn rời** | Chân 1 của nút | **GPIO 14** | Nút chuyển chế độ (Chân 2 nối GND) |
 
 ---
 
@@ -223,7 +223,7 @@ cd n16r8_ver
 ## 5. Hướng dẫn sử dụng Web Dashboard
 
 1. **Kết nối thiết bị:**
-   - Kết nối điện thoại vào Wi-Fi do ESP32 phát: `MotoMap-ESP32` (Mật khẩu: `motomap123`) hoặc quét mã QR trên màn hình.
+   - Kết nối điện thoại vào Wi-Fi do ESP32 phát: `MotoMap-ESP32` (Mạng mở, không mật khẩu) hoặc quét mã QR trên màn hình.
    - Mở trình duyệt truy cập: `http://192.168.4.1/`.
 2. **Thanh bên điều hướng (Collapsible Sidebar):**
    - Bấm vào biểu tượng 3 dấu gạch ở góc trên bên trái để mở thanh bên.

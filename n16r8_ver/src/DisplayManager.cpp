@@ -286,17 +286,12 @@ void DisplayManager::showIdle(const String& detail) {
             _display.print(text);
         };
 
-        drawOverlayText("WEB:", 24, 45, 1, 0xF81F);
-        drawOverlayText(detail, 36, 64, 2, TFT_WHITE);
+        drawOverlayText("STATUS:", 24, 50, 1, 0xF81F);
+        drawOverlayText(detail, 36, 74, 2, TFT_WHITE);
 
-        drawOverlayText("WIFI:", 32, 91, 1, 0xF81F);
-        drawOverlayText("MotoMap-ESP32", 80, 109, 2, TFT_WHITE);
-
-        drawOverlayText("SETUP URL:", 32, 135, 1, 0xF81F);
-        drawOverlayText("http://192.168.4.1/", 32, 150, 2, 0xFD20);
-
-        drawOverlayText("PASSWORD:", 32, 179, 1, 0xFB7F);
-        drawOverlayText("motomap123", 110, 201, 2, TFT_WHITE);
+        drawOverlayText("WIFI AP:", 32, 125, 1, 0xF81F);
+        drawOverlayText("MotoMap-ESP32", 50, 148, 2, TFT_WHITE);
+        drawOverlayText("(Khong can mat khau)", 50, 178, 1, 0xFD20);
         return;
     }
 
@@ -355,33 +350,17 @@ void DisplayManager::showIdle(const String& detail) {
         _display.setTextColor(kLilacNeon, kBackground);
         _display.setTextSize(1);
         _display.setCursor(22, 48);
-        _display.print("LIVE WEB LINK");
+        _display.print("STATUS");
         _display.fillRect(22, 61, kWidth - 44, 1, kTrace);
-        drawCentered(detail, 66, 1, TFT_WHITE, kBackground);
+        drawCentered(detail, 70, 2, TFT_WHITE, kBackground);
 
-        drawCutFrame(20, 84, kWidth - 40, 35, kCyanNeon);
+        drawCutFrame(20, 105, kWidth - 40, 65, kCyanNeon);
         _display.setTextColor(kCyanNeon, kBackground);
         _display.setTextSize(1);
-        _display.setCursor(32, 91);
-        _display.print("WIFI:");
-        _display.drawFastHLine(82, 96, 180, kTrace);
-        drawCentered("MotoMap-ESP32", 102, 1, TFT_WHITE, kBackground);
-
-        drawCutFrame(20, 128, kWidth - 40, 35, kMagentaNeon);
-        _display.setTextColor(kMagentaNeon, kBackground);
-        _display.setTextSize(1);
-        _display.setCursor(32, 135);
-        _display.print("OPEN THIS IN BROWSER");
-        _display.drawFastHLine(148, 140, 114, kTrace);
-        drawCentered("http://192.168.4.1/", 146, 1, kCyanNeon, kBackground);
-
-        drawCutFrame(20, 172, kWidth - 40, 40, kLilacNeon);
-        _display.setTextColor(kLilacNeon, kBackground);
-        _display.setTextSize(1);
-        _display.setCursor(32, 179);
-        _display.print("WIFI PASSWORD");
-        _display.drawFastHLine(122, 184, 140, kTrace);
-        drawCentered("motomap123", 192, 1, TFT_WHITE, kBackground);
+        _display.setCursor(32, 115);
+        _display.print("WIFI AP (KHONG MAT KHAU):");
+        _display.drawFastHLine(190, 120, 90, kTrace);
+        drawCentered("MotoMap-ESP32", 140, 2, TFT_WHITE, kBackground);
     }
 
     for (int16_t x = 34; x <= 58; x += 8) _display.fillRect(x, 220, 3, 3, kCyanNeon);
