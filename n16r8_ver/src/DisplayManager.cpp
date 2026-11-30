@@ -381,58 +381,86 @@ void DisplayManager::showIdle(const String& detail) {
 
 void DisplayManager::showSosCountdown(int secondsLeft, bool cancelled) {
     // ── SOS Countdown Screen ─────────────────────────────────────────────────
-    // Shown on Core 1 when fall is detected, before Zalo alert is sent.
-    // Large, minimal text for quick glanceability on a 320x240 motorcycle TFT.
+    // Uses /ui/sos_background.jpg (320x240) + smooth rounded LovyanGFX fonts
+    // (FreeSansBold / DejaVu56) instead of pixelated GLCD bitmap scaling.
     // ─────────────────────────────────────────────────────────────────────────
+    const DeviceMode prevMode = _mode.load(std::memory_order_acquire);
+
     if (cancelled) {
-        _display.fillScreen(0x07E0); // pure green
-        _display.setTextColor(TFT_BLACK, 0x07E0);
-        _display.setTextSize(4);
+        _display.fillScreen(0x0240); // Deep emerald-black
+        _display.drawRoundRect(8, 8, kWidth - 16, kHeight - 16, 12, 0x07E0);
+        _display.drawRoundRect(9, 9, kWidth - 18, kHeight - 18, 11, 0x07E0);
+
+        _display.setTextSize(1);
+        _display.setFont(&fonts::FreeSansBold24pt7b);
+        _display.setTextColor(0x07E0, 0x0240);
         const String msgA = "DA HUY";
-        _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(msgA)) / 2), 82);
+        _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(msgA)) / 2), 80);
         _display.print(msgA);
-        _display.setTextSize(2);
+
+        _display.setFont(&fonts::FreeSansBold12pt7b);
+        _display.setTextColor(TFT_WHITE, 0x0240);
         const String msgB = "Khong gui SOS";
         _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(msgB)) / 2), 140);
         _display.print(msgB);
+
+        _display.setFont(nullptr);
+        _mode.store(prevMode, std::memory_order_release);
         return;
     }
 
-    constexpr uint16_t kDarkRed = 0x7800;
-    constexpr uint16_t kBrightRed = 0xF800;
-    _display.fillScreen(kDarkRed);
+    constexpr uint16_t kBgFallback = 0x1002;
+    constexpr uint16_t kAccentRed = 0xF800;
+    constexpr uint16_t kAmber = 0xFD20;
 
-    // Thick warning border
-    _display.drawRect(0, 0, kWidth, kHeight, kBrightRed);
-    _display.drawRect(1, 1, kWidth - 2, kHeight - 2, kBrightRed);
+    const bool hasBg = drawJpegFile("/ui/sos_background.jpg", false);
+    _mode.store(prevMode, std::memory_order_release);
 
-    // Big, short question
-    _display.setTextColor(TFT_YELLOW, kDarkRed);
-    _display.setTextSize(3);
+    if (!hasBg) {
+        _display.fillScreen(kBgFallback);
+        _display.drawRoundRect(6, 6, kWidth - 12, kHeight - 12, 12, kAccentRed);
+        _display.drawRoundRect(7, 7, kWidth - 14, kHeight - 14, 11, kAccentRed);
+    }
+
+    _display.setTextSize(1);
+
+    // Top question in smooth rounded bold font
+    _display.setFont(&fonts::FreeSansBold12pt7b);
+    _display.setTextColor(TFT_YELLOW);
     const String q1 = "BAN BI TAI NAN?";
-    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(q1)) / 2), 18);
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(q1)) / 2), 26);
     _display.print(q1);
 
-    // Huge countdown number (size 7 = 56px tall)
-    _display.setTextColor(TFT_WHITE, kDarkRed);
-    _display.setTextSize(7);
+    // Large smooth rounded countdown digits (DejaVu56)
+    _display.setFont(&fonts::DejaVu56);
+    _display.setTextColor(TFT_WHITE);
     const String countStr = String(secondsLeft) + "s";
-    const int32_t numW = _display.textWidth(countStr);
-    _display.setCursor(max<int32_t>(0, (kWidth - numW) / 2), 64);
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(countStr)) / 2), 70);
     _display.print(countStr);
 
-    // Short, large cancel instruction
-    _display.setTextColor(TFT_YELLOW, kDarkRed);
-    _display.setTextSize(2);
-    const String inst = "GIU NUT 3s DE HUY";
-    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(inst)) / 2), 144);
+    // Short cancel instruction in smooth rounded font
+    _display.setFont(&fonts::FreeSansBold9pt7b);
+    _display.setTextColor(kAmber);
+    const String inst = "Giu nut 3s de HUY";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(inst)) / 2), 148);
     _display.print(inst);
 
-    // Thick progress bar
-    const int32_t barW = max<int32_t>(0, (kWidth - 32) * secondsLeft / 30);
-    _display.fillRect(16, 188, kWidth - 32, 16, 0x3800);
-    _display.fillRect(16, 188, barW, 16, kBrightRed);
-    _display.drawRect(16, 188, kWidth - 32, 16, TFT_YELLOW);
+    // Rounded progress bar
+    constexpr int32_t barX = 28;
+    constexpr int32_t barY = 184;
+    constexpr int32_t barMaxW = kWidth - 56;
+    constexpr int32_t barH = 14;
+    const int32_t barW = max<int32_t>(0, barMaxW * secondsLeft / 30);
+    _display.fillRoundRect(barX, barY, barMaxW, barH, 7, 0x2800);
+    if (barW >= 14) {
+        _display.fillRoundRect(barX, barY, barW, barH, 7, kAccentRed);
+    } else if (barW > 0) {
+        _display.fillRect(barX + 2, barY + 2, barW, barH - 4, kAccentRed);
+    }
+    _display.drawRoundRect(barX, barY, barMaxW, barH, 7, kAmber);
+
+    // Restore default bitmap font for other DisplayManager screens
+    _display.setFont(nullptr);
 }
 
 void DisplayManager::showMediaPlaceholder() {
