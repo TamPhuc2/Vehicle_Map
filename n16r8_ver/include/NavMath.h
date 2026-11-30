@@ -17,6 +17,13 @@ float bearingDegrees(double fromLatitude,
                      double toLatitude,
                      double toLongitude);
 float distanceMeters(double lat1, double lon1, double lat2, double lon2);
+float projectPointOntoSegment(double latitude,
+                              double longitude,
+                              double startLatitude,
+                              double startLongitude,
+                              double endLatitude,
+                              double endLongitude,
+                              float& outFraction);
 float pointToSegmentMeters(double latitude,
                            double longitude,
                            double startLatitude,

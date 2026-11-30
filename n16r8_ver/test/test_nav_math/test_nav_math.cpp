@@ -35,6 +35,17 @@ void test_point_to_segment_distance(void) {
     // Point ~111m east of north-south segment
     const float offLine = NavMath::pointToSegmentMeters(10.005, 106.001, 10.0, 106.0, 10.01, 106.0);
     TEST_ASSERT_TRUE(offLine > 95.0F && offLine < 120.0F);
+
+    // Projection fraction clamps cleanly and matches perpendicular progress along segment
+    float fraction = -1.0F;
+    NavMath::projectPointOntoSegment(9.998, 106.0, 10.0, 106.0, 10.01, 106.0, fraction);
+    TEST_ASSERT_FLOAT_WITHIN(0.001F, 0.0F, fraction);
+
+    NavMath::projectPointOntoSegment(10.0025, 106.0005, 10.0, 106.0, 10.01, 106.0, fraction);
+    TEST_ASSERT_FLOAT_WITHIN(0.02F, 0.25F, fraction);
+
+    NavMath::projectPointOntoSegment(10.015, 106.0, 10.0, 106.0, 10.01, 106.0, fraction);
+    TEST_ASSERT_FLOAT_WITHIN(0.001F, 1.0F, fraction);
 }
 
 void test_decode_polyline6_valid_and_invalid(void) {

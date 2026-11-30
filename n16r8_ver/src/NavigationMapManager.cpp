@@ -601,33 +601,53 @@ bool NavigationMapManager::renderMap() {
 void NavigationMapManager::drawRoute(double viewportWorldX, double viewportWorldY) {
     const std::vector<RouteManager::RoutePoint>& points = _route->routePoints();
     if (points.size() < 2) return;
-    size_t start = _route->nearestRouteIndex();
-    if (start + 1 >= points.size()) start = 0;
+    const size_t start = _route->nearestRouteIndex();
+    if (start + 1 >= points.size()) return;
+
+    float startFraction = 0.0F;
+    if (_navigation.gpsValid) {
+        NavMath::projectPointOntoSegment(_navigation.latitude,
+                                         _navigation.longitude,
+                                         points[start].latitude,
+                                         points[start].longitude,
+                                         points[start + 1].latitude,
+                                         points[start + 1].longitude,
+                                         startFraction);
+    }
+
+    const double startLat = static_cast<double>(points[start].latitude) +
+        static_cast<double>(startFraction) *
+            (static_cast<double>(points[start + 1].latitude) - static_cast<double>(points[start].latitude));
+    const double startLon = static_cast<double>(points[start].longitude) +
+        static_cast<double>(startFraction) *
+            (static_cast<double>(points[start + 1].longitude) - static_cast<double>(points[start].longitude));
+
+    double startWorldX = 0.0;
+    double startWorldY = 0.0;
+    project(startLat, startLon, _mapZoom, startWorldX, startWorldY);
+    const int32_t clippedStartX = static_cast<int32_t>(round(startWorldX - viewportWorldX));
+    const int32_t clippedStartY = static_cast<int32_t>(round(startWorldY - viewportWorldY));
 
     const auto drawPass = [&](uint16_t color, float width) {
-        bool previousValid = false;
-        int32_t previousX = 0;
-        int32_t previousY = 0;
-        for (size_t index = start; index < points.size(); ++index) {
+        int32_t previousX = clippedStartX;
+        int32_t previousY = clippedStartY;
+        for (size_t index = start + 1; index < points.size(); ++index) {
             double worldX = 0.0;
             double worldY = 0.0;
             project(points[index].latitude, points[index].longitude, _mapZoom, worldX, worldY);
             const int32_t x = static_cast<int32_t>(round(worldX - viewportWorldX));
             const int32_t y = static_cast<int32_t>(round(worldY - viewportWorldY));
-            if (previousValid) {
-                const int32_t minX = x < previousX ? x : previousX;
-                const int32_t maxX = x > previousX ? x : previousX;
-                const int32_t minY = y < previousY ? y : previousY;
-                const int32_t maxY = y > previousY ? y : previousY;
-                if (maxX >= -20 && minX <= kMapSpriteSize + 20 &&
-                    maxY >= -20 && minY <= kMapSpriteSize + 20 &&
-                    abs(x - previousX) < 1024 && abs(y - previousY) < 1024) {
-                    _mapSprite.drawWideLine(previousX, previousY, x, y, width, color);
-                }
+            const int32_t minX = x < previousX ? x : previousX;
+            const int32_t maxX = x > previousX ? x : previousX;
+            const int32_t minY = y < previousY ? y : previousY;
+            const int32_t maxY = y > previousY ? y : previousY;
+            if (maxX >= -20 && minX <= kMapSpriteSize + 20 &&
+                maxY >= -20 && minY <= kMapSpriteSize + 20 &&
+                abs(x - previousX) < 1024 && abs(y - previousY) < 1024) {
+                _mapSprite.drawWideLine(previousX, previousY, x, y, width, color);
             }
             previousX = x;
             previousY = y;
-            previousValid = true;
         }
     };
 

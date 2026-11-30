@@ -63,12 +63,13 @@ float distanceMeters(double lat1, double lon1, double lat2, double lon2) {
     return static_cast<float>(kEarthRadiusM * 2.0 * std::atan2(std::sqrt(a), std::sqrt(1.0 - a)));
 }
 
-float pointToSegmentMeters(double latitude,
-                           double longitude,
-                           double startLatitude,
-                           double startLongitude,
-                           double endLatitude,
-                           double endLongitude) {
+float projectPointOntoSegment(double latitude,
+                              double longitude,
+                              double startLatitude,
+                              double startLongitude,
+                              double endLatitude,
+                              double endLongitude,
+                              float& outFraction) {
     const double latRad = radiansFromDegrees(latitude);
     const double sx = radiansFromDegrees(startLongitude - longitude) * std::cos(latRad) * kEarthRadiusM;
     const double sy = radiansFromDegrees(startLatitude - latitude) * kEarthRadiusM;
@@ -80,9 +81,26 @@ float pointToSegmentMeters(double latitude,
     double projection = lengthSquared > 0.0001 ? -(sx * dx + sy * dy) / lengthSquared : 0.0;
     if (projection < 0.0) projection = 0.0;
     if (projection > 1.0) projection = 1.0;
+    outFraction = static_cast<float>(projection);
     const double px = sx + projection * dx;
     const double py = sy + projection * dy;
     return static_cast<float>(std::sqrt(px * px + py * py));
+}
+
+float pointToSegmentMeters(double latitude,
+                           double longitude,
+                           double startLatitude,
+                           double startLongitude,
+                           double endLatitude,
+                           double endLongitude) {
+    float unusedFraction = 0.0F;
+    return projectPointOntoSegment(latitude,
+                                   longitude,
+                                   startLatitude,
+                                   startLongitude,
+                                   endLatitude,
+                                   endLongitude,
+                                   unusedFraction);
 }
 
 bool decodePolyline6(const char* encoded,

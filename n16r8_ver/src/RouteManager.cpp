@@ -724,11 +724,11 @@ void RouteManager::updateForPosition(const GpsSnapshot& position, bool internetC
     if (_routePoints.size() < 2 || _routeSteps.empty()) return;
 
     const size_t maxSeg = _routePoints.size() - 1;
-    const size_t winStart = _nearestRouteIndex > 8 ? (_nearestRouteIndex - 8) : 0;
-    const size_t winEnd = (_nearestRouteIndex + 48 < maxSeg) ? (_nearestRouteIndex + 48) : maxSeg;
+    const size_t winStart = (_nearestRouteIndex < maxSeg) ? _nearestRouteIndex : 0;
+    const size_t winEnd = (winStart + 48 < maxSeg) ? (winStart + 48) : maxSeg;
 
     float nearestDistance = FLT_MAX;
-    size_t nearestIndex = _nearestRouteIndex < maxSeg ? _nearestRouteIndex : 0;
+    size_t nearestIndex = winStart;
     for (size_t index = winStart; index < winEnd; ++index) {
         const float distance = NavMath::pointToSegmentMeters(position.latitude,
                                                                position.longitude,
@@ -742,10 +742,9 @@ void RouteManager::updateForPosition(const GpsSnapshot& position, bool internetC
         }
     }
 
-    // Fall back to full scan only if vehicle jumped far outside the local window
-    if (nearestDistance > kOffRouteDistanceM && (winStart > 0 || winEnd < maxSeg)) {
-        for (size_t index = 0; index < maxSeg; ++index) {
-            if (index >= winStart && index < winEnd) continue;
+    // Fall back to scanning remaining segments ahead if vehicle jumped past the local window
+    if (nearestDistance > kOffRouteDistanceM && winEnd < maxSeg) {
+        for (size_t index = winEnd; index < maxSeg; ++index) {
             const float distance = NavMath::pointToSegmentMeters(position.latitude,
                                                                    position.longitude,
                                                                    _routePoints[index].latitude,
