@@ -32,5 +32,6 @@ private:
     void setLastStatus(const char* status);
     static void workerTask(void* param);
     void runWorker();
-    bool sendAlertPayload(const AlertEvent& event, const AlertConfig& config);
+    bool dispatchWithRetries(const AlertEvent& event, AlertConfig& config);
+    bool sendAlertPayload(const AlertEvent& event, const AlertConfig& config, int& outHttpCode);
 };

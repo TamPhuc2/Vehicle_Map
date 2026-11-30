@@ -5,6 +5,7 @@
 #include <LittleFS.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <cmath>
 #include <ctime>
 #include <cstring>
 
@@ -16,6 +17,9 @@ constexpr uint32_t kWorkerStackSize = 8192;
 constexpr UBaseType_t kWorkerPriority = 3;
 constexpr BaseType_t kWorkerCore = 0; // Run on Core 0 to prevent UI and GPS contention on Core 1
 constexpr uint32_t kHttpTimeoutMs = 7000;
+constexpr uint32_t kInitialWifiWaitMs = 8000;
+constexpr uint8_t kMaxDispatchAttempts = 3;
+constexpr uint32_t kRetryDelaysMs[] = {5000, 10000};
 constexpr char kGatewayCaPath[] = "/certs/gateway_ca.pem";
 constexpr time_t kMinValidEpoch = 1700000000; // Nov 2023+ confirms SNTP clock sync
 } // namespace
@@ -108,11 +112,33 @@ bool AlertManager::triggerAlert(const AlertEvent& event) {
 bool AlertManager::triggerTestAlert(const GpsSnapshot& gps) {
     AlertEvent event{};
     strncpy(event.event, "System Alert Test (Manual Trigger)", sizeof(event.event) - 1);
-    event.latitude = gps.valid ? gps.latitude : 10.776889;
-    event.longitude = gps.valid ? gps.longitude : 106.656000;
-    event.speedKmh = gps.valid ? gps.speedKmh : 0.0F;
-    event.courseDeg = gps.valid ? gps.courseDeg : 0.0F;
-    strncpy(event.status, "Manually triggered via Web Portal", sizeof(event.status) - 1);
+    if (gps.valid) {
+        event.latitude = gps.latitude;
+        event.longitude = gps.longitude;
+        event.speedKmh = gps.speedKmh;
+        event.courseDeg = gps.courseDeg;
+        event.locationValid = true;
+        event.locationIsStale = false;
+        event.locationAgeSec = 0;
+        strncpy(event.status, "Manually triggered via Web Portal", sizeof(event.status) - 1);
+    } else if (gps.hasLastKnown && (std::fabs(gps.latitude) > 0.0001 || std::fabs(gps.longitude) > 0.0001)) {
+        event.latitude = gps.latitude;
+        event.longitude = gps.longitude;
+        event.speedKmh = gps.speedKmh;
+        event.courseDeg = gps.courseDeg;
+        event.locationValid = true;
+        event.locationIsStale = true;
+        event.locationAgeSec = gps.lastFixAgeMs / 1000UL;
+        strncpy(event.status, "Manually triggered via Web Portal", sizeof(event.status) - 1);
+    } else {
+        // Use fallback demo coordinates only for manual portal test when GPS has never fixed
+        event.latitude = 10.776889;
+        event.longitude = 106.656000;
+        event.speedKmh = 0.0F;
+        event.courseDeg = 0.0F;
+        event.locationValid = true;
+        strncpy(event.status, "Manual test (No GPS - sample coords)", sizeof(event.status) - 1);
+    }
     return triggerAlert(event);
 }
 
@@ -166,36 +192,78 @@ void AlertManager::runWorker() {
                 continue;
             }
 
-            if (WiFi.status() != WL_CONNECTED) {
-                Serial.println("[ALERT] Wi-Fi not connected! Waiting up to 3s...");
-                const uint32_t waitStart = millis();
-                while (WiFi.status() != WL_CONNECTED && millis() - waitStart < 3000) {
-                    vTaskDelay(pdMS_TO_TICKS(100));
-                }
-            }
-
-            if (WiFi.status() != WL_CONNECTED) {
-                setLastStatus("Error: No Wi-Fi or Hotspot connection");
-                Serial.println("[ALERT] Cannot send alert: No Internet connection.");
-                _isBusy.store(false, std::memory_order_release);
-                continue;
-            }
-
-            sendAlertPayload(event, config);
+            dispatchWithRetries(event, config);
             _isBusy.store(false, std::memory_order_release);
         }
     }
 }
 
-bool AlertManager::sendAlertPayload(const AlertEvent& event, const AlertConfig& config) {
+bool AlertManager::dispatchWithRetries(const AlertEvent& event, AlertConfig& config) {
+    for (uint8_t attempt = 0; attempt < kMaxDispatchAttempts; ++attempt) {
+        if (attempt > 0) {
+            const uint32_t backoffMs = kRetryDelaysMs[attempt - 1];
+            Serial.printf("[ALERT] Retry %u/%u in %lu ms...\n",
+                          attempt + 1, kMaxDispatchAttempts, static_cast<unsigned long>(backoffMs));
+            vTaskDelay(pdMS_TO_TICKS(backoffMs));
+            if (_settings == nullptr || !_settings->loadAlertConfig(config) ||
+                !config.enabled || config.gatewayUrl.isEmpty()) {
+                setLastStatus("Alerts disabled during retry");
+                return false;
+            }
+        }
+
+        const uint32_t wifiWaitMs = (attempt == 0) ? kInitialWifiWaitMs : 4000;
+        if (WiFi.status() != WL_CONNECTED) {
+            Serial.printf("[ALERT] Wi-Fi not connected! Waiting up to %lu ms...\n",
+                          static_cast<unsigned long>(wifiWaitMs));
+            const uint32_t waitStart = millis();
+            while (WiFi.status() != WL_CONNECTED && millis() - waitStart < wifiWaitMs) {
+                vTaskDelay(pdMS_TO_TICKS(100));
+            }
+        }
+
+        if (WiFi.status() != WL_CONNECTED) {
+            setLastStatus("Error: No Wi-Fi or Hotspot connection");
+            Serial.println("[ALERT] Cannot send alert: No Internet connection.");
+            continue;
+        }
+
+        int httpCode = 0;
+        if (sendAlertPayload(event, config, httpCode)) {
+            return true;
+        }
+        // Do not retry permanent 4xx client/auth errors
+        if (httpCode >= 400 && httpCode < 500) {
+            return false;
+        }
+    }
+    return false;
+}
+
+bool AlertManager::sendAlertPayload(const AlertEvent& event, const AlertConfig& config, int& outHttpCode) {
+    outHttpCode = 0;
     JsonDocument doc;
     doc["event"] = event.event;
     doc["latitude"] = event.latitude;
     doc["longitude"] = event.longitude;
+    doc["locationValid"] = event.locationValid;
+    doc["locationIsStale"] = event.locationIsStale;
+    doc["locationAgeSec"] = event.locationAgeSec;
     doc["speedKmh"] = event.speedKmh;
     doc["courseDeg"] = event.courseDeg;
     doc["status"] = event.status;
     doc["deviceId"] = "MotoMap-S3";
+
+    const time_t nowEpoch = std::time(nullptr);
+    if (event.timestamp[0] != '\0') {
+        doc["timestamp"] = event.timestamp;
+    } else if (nowEpoch >= kMinValidEpoch) {
+        struct tm utcTm{};
+        gmtime_r(&nowEpoch, &utcTm);
+        char isoBuf[32];
+        strftime(isoBuf, sizeof(isoBuf), "%Y-%m-%dT%H:%M:%SZ", &utcTm);
+        doc["timestamp"] = isoBuf;
+    }
 
     // Parse comma-separated Chat IDs
     JsonArray chatArray = doc["chatIds"].to<JsonArray>();
@@ -220,7 +288,6 @@ bool AlertManager::sendAlertPayload(const AlertEvent& event, const AlertConfig& 
 
     // Load optional Root CA from LittleFS when system clock is SNTP-synced
     String caPem;
-    const time_t nowEpoch = std::time(nullptr);
     if (nowEpoch >= kMinValidEpoch) {
         FsLock fsLock(pdMS_TO_TICKS(500));
         if (fsLock.locked() && LittleFS.exists(kGatewayCaPath)) {
@@ -266,6 +333,7 @@ bool AlertManager::sendAlertPayload(const AlertEvent& event, const AlertConfig& 
     }
 
     const int httpCode = http.POST(jsonBody);
+    outHttpCode = httpCode;
     bool ok = false;
     char statusBuf[96];
     if (httpCode >= 200 && httpCode < 300) {

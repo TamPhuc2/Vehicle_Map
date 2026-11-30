@@ -57,16 +57,27 @@ function formatEmergencyMessage(data) {
   const timeStr = formatTimestamp(data.timestamp);
   const lat = Number(data.latitude);
   const lon = Number(data.longitude);
-  const latStr = !isNaN(lat) ? lat.toFixed(6) : "Không xác định";
-  const lonStr = !isNaN(lon) ? lon.toFixed(6) : "Không xác định";
+  const hasNonZeroCoords = Number.isFinite(lat) && Number.isFinite(lon) &&
+    (Math.abs(lat) > 0.0001 || Math.abs(lon) > 0.0001);
+  const hasValidLocation = (data.locationValid !== false) && hasNonZeroCoords;
+
+  let coordStr = "Chưa xác định (Chưa bắt được tín hiệu GPS)";
+  let mapUrl = "Chưa có vị trí GPS hợp lệ";
+  if (hasValidLocation) {
+    const latStr = lat.toFixed(6);
+    const lonStr = lon.toFixed(6);
+    coordStr = `${latStr}, ${lonStr}`;
+    if (data.locationIsStale === true && Number.isFinite(Number(data.locationAgeSec))) {
+      coordStr += ` (Vị trí gần nhất trước khi mất GPS ${Math.round(Number(data.locationAgeSec))}s)`;
+    }
+    mapUrl = `https://maps.google.com/?q=${latStr},${lonStr}`;
+  }
+
   const speedStr = data.speedKmh !== undefined && !isNaN(Number(data.speedKmh))
     ? `${Number(data.speedKmh).toFixed(1)} km/h`
     : "Không xác định";
   const course = Number(data.courseDeg);
   const headingStr = !isNaN(course) ? `${course.toFixed(0)}°` : "Không xác định";
-  const mapUrl = !isNaN(lat) && !isNaN(lon)
-    ? `https://maps.google.com/?q=${latStr},${lonStr}`
-    : "Chưa có vị trí GPS";
 
   let eventVi = data.event || "Phát hiện sự cố / Té ngã";
   if (eventVi.includes("Fall Detected")) {
@@ -76,7 +87,9 @@ function formatEmergencyMessage(data) {
   }
 
   let statusVi = data.status || "Tự động kích hoạt";
-  if (statusVi.includes("Auto-Triggered")) {
+  if (statusVi.includes("Manual test (No GPS")) {
+    statusVi = "Thử nghiệm thủ công (Chưa có GPS - dùng tọa độ mẫu)";
+  } else if (statusVi.includes("Auto-Triggered")) {
     statusVi = "Tự động kích hoạt bởi cảm biến IMU";
   } else if (statusVi.includes("Manually triggered")) {
     statusVi = "Kích hoạt thủ công từ giao diện Web";
@@ -86,7 +99,7 @@ function formatEmergencyMessage(data) {
     "[CẢNH BÁO KHẨN CẤP - MOTOMAP]",
     `Sự cố: ${eventVi}`,
     `Thời gian: ${timeStr}`,
-    `Tọa độ: ${latStr}, ${lonStr}`,
+    `Tọa độ: ${coordStr}`,
     `Bản đồ Google Maps: ${mapUrl}`,
     `Vận tốc: ${speedStr}`,
     `Hướng di chuyển: ${headingStr}`,

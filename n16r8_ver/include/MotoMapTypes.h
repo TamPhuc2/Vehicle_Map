@@ -38,6 +38,7 @@ enum class RouteState : uint8_t {
 
 struct GpsSnapshot {
     bool valid = false;
+    bool hasLastKnown = false;
     double latitude = 0.0;
     double longitude = 0.0;
     float speedKmh = 0.0F;
@@ -45,6 +46,7 @@ struct GpsSnapshot {
     float hdop = 99.9F;
     uint8_t satellites = 0;
     uint32_t ageMs = UINT32_MAX;
+    uint32_t lastFixAgeMs = UINT32_MAX;
 };
 
 struct DestinationData {
@@ -69,7 +71,10 @@ struct AlertEvent {
     double longitude = 0.0;
     float speedKmh = 0.0F;
     float courseDeg = 0.0F;
-    char status[32] = "Auto-Triggered";
+    bool locationValid = false;
+    bool locationIsStale = false;
+    uint32_t locationAgeSec = 0;
+    char status[48] = "Auto-Triggered";
     char timestamp[32] = "";
 };
 

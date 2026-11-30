@@ -14,6 +14,7 @@ public:
     void loop();
 
     GpsSnapshot snapshot() const;
+    bool lastKnownFix(GpsSnapshot& outSnapshot, uint32_t maxAgeMs = 1800000UL) const;
     uint32_t fixSequence() const;
     uint32_t charactersProcessed() const;
 
@@ -22,6 +23,10 @@ private:
     mutable TinyGPSPlus _gps;
     mutable SemaphoreHandle_t _mutex = nullptr;
     uint32_t _fixSequence = 0;
+    GpsSnapshot _lastGoodFix{};
+    uint32_t _lastGoodFixAtMs = 0;
+    bool _hasLastGoodFix = false;
 
     bool hasNeoFixLocked() const;
+    void cacheGoodFixLocked();
 };

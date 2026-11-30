@@ -381,20 +381,39 @@ void ImuManager::evaluateFall(ImuData& current, uint32_t now) {
     if (shouldDispatch) {
         AlertEvent event{};
         snprintf(event.event, sizeof(event.event), "Fall Detected (Roll: %.0f deg)", current.roll);
-
-        if (_gps != nullptr) {
-            const GpsSnapshot gps = _gps->snapshot(); // Thread-safe GPS snapshot
-            if (gps.valid) {
-                event.latitude = gps.latitude;
-                event.longitude = gps.longitude;
-                event.speedKmh = gps.speedKmh;
-                event.courseDeg = gps.courseDeg;
-            }
-        }
         snprintf(event.status, sizeof(event.status), "Auto-Triggered by IMU");
+        populateAlertLocation(event);
         _pendingAlertEvent = event;
         _fallPending.store(true, std::memory_order_release);
         Serial.println("[IMU] Fall pending — waiting for SOS countdown on Core 1.");
+    }
+}
+
+void ImuManager::populateAlertLocation(AlertEvent& event) const {
+    if (_gps == nullptr) {
+        return;
+    }
+    const GpsSnapshot live = _gps->snapshot();
+    if (live.valid) {
+        event.latitude = live.latitude;
+        event.longitude = live.longitude;
+        event.speedKmh = live.speedKmh;
+        event.courseDeg = live.courseDeg;
+        event.locationValid = true;
+        event.locationIsStale = false;
+        event.locationAgeSec = 0;
+        return;
+    }
+
+    GpsSnapshot fallback;
+    if (_gps->lastKnownFix(fallback)) {
+        event.latitude = fallback.latitude;
+        event.longitude = fallback.longitude;
+        event.speedKmh = fallback.speedKmh;
+        event.courseDeg = fallback.courseDeg;
+        event.locationValid = true;
+        event.locationIsStale = true;
+        event.locationAgeSec = fallback.lastFixAgeMs / 1000UL;
     }
 }
 
@@ -450,6 +469,23 @@ bool ImuManager::isFallPending() const {
 void ImuManager::confirmFallAlert() {
     // Save crash blackbox to LittleFS before sending the Zalo alert
     saveBlackboxToFile();
+
+    // Refresh location if a live GPS fix became available during the 30s countdown,
+    // without overwriting a live crash coordinate with a stale/lost reading.
+    if (_gps != nullptr) {
+        const GpsSnapshot live = _gps->snapshot();
+        if (live.valid) {
+            _pendingAlertEvent.latitude = live.latitude;
+            _pendingAlertEvent.longitude = live.longitude;
+            _pendingAlertEvent.speedKmh = live.speedKmh;
+            _pendingAlertEvent.courseDeg = live.courseDeg;
+            _pendingAlertEvent.locationValid = true;
+            _pendingAlertEvent.locationIsStale = false;
+            _pendingAlertEvent.locationAgeSec = 0;
+        } else if (!_pendingAlertEvent.locationValid) {
+            populateAlertLocation(_pendingAlertEvent);
+        }
+    }
 
     _fallPending.store(false, std::memory_order_release);
 

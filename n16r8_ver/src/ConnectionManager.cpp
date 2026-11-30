@@ -1246,6 +1246,9 @@ void ConnectionManager::handleAlertTest() {
     GpsSnapshot gps;
     if (_gps != nullptr) {
         gps = _gps->snapshot();
+        if (!gps.valid) {
+            _gps->lastKnownFix(gps);
+        }
     }
     const bool queued = _alertManager->triggerTestAlert(gps);
     if (queued) {

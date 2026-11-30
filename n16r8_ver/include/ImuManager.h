@@ -110,6 +110,7 @@ private:
     bool initHardware();
     bool recoverI2cBus();
     bool probeAddress(uint8_t addr, uint8_t& outWhoAmI, bool& outRepeatedStart);
+    void populateAlertLocation(AlertEvent& event) const;
     void evaluateFall(ImuData& current, uint32_t now);
 
     bool writeReg(uint8_t reg, uint8_t value);
