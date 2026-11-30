@@ -833,6 +833,8 @@
 
   els.wifiForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (els.wifiSsid) els.wifiSsid.blur();
+    if (els.wifiPassword) els.wifiPassword.blur();
     const ssid = els.wifiSsid.value.trim();
     const password = els.wifiPassword.value;
     if (!ssid) {
@@ -912,6 +914,10 @@
   async function refreshStatus() {
     try {
       const status = await api("/api/status");
+      const activeTag = document.activeElement ? document.activeElement.tagName : "";
+      if (activeTag === "INPUT" || activeTag === "TEXTAREA") {
+        return; // Prevent iOS WebKit from re-opening keyboard on DOM updates every 2s
+      }
       updateDisplayGeometry(Number(status.display_width), Number(status.display_height));
       state.routeState = status.route_state || "IDLE";
       state.gps = status.gps || null;
@@ -2263,6 +2269,54 @@
   loadConfig();
   refreshStatus();
   refreshOfflineMapStats();
+  // Guard Wi-Fi inputs against iOS Captive Portal auto-focusing & popping up keyboard:
+  // Only unlock readonly when the user explicitly taps/clicks the input.
+  [els.wifiSsid, els.wifiPassword].forEach((input) => {
+    if (!input) return;
+    let userTapped = false;
+    const unlock = () => {
+      userTapped = true;
+      input.removeAttribute("readonly");
+    };
+    input.addEventListener("touchstart", unlock, { passive: true });
+    input.addEventListener("mousedown", unlock);
+    input.addEventListener("focus", () => {
+      if (!userTapped) {
+        input.setAttribute("readonly", "");
+        input.blur();
+      }
+    });
+    input.addEventListener("blur", () => {
+      userTapped = false;
+      input.setAttribute("readonly", "");
+    });
+  });
+
+  // On iOS Safari / Captive Portal, tapping outside an input or tapping "Done"
+  // does not always blur it; blur active input on outside tap or keyboard close.
+  document.addEventListener("touchend", (e) => {
+    const active = document.activeElement;
+    if (!active || (active.tagName !== "INPUT" && active.tagName !== "TEXTAREA")) return;
+    const target = e.target;
+    if (target && !target.closest("input, textarea, select, label, button")) {
+      active.blur();
+    }
+  }, { passive: true });
+
+  if (window.visualViewport) {
+    let lastVpHeight = window.visualViewport.height;
+    window.visualViewport.addEventListener("resize", () => {
+      const h = window.visualViewport.height;
+      if (h - lastVpHeight > 100) {
+        const active = document.activeElement;
+        if (active === els.wifiSsid || active === els.wifiPassword) {
+          active.blur();
+        }
+      }
+      lastVpHeight = h;
+    });
+  }
+
   window.setInterval(refreshStatus, 2000);
   window.setInterval(() => {
     if (state.devMode && els.viewSettings && els.viewSettings.classList.contains("active")) {
