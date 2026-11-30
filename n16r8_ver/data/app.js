@@ -1906,59 +1906,6 @@
     });
   }
 
-  /* ==================== RGB LED CONTROLS ==================== */
-  const ledEls = {
-    patternSelect: $("led-pattern-select"),
-    brightnessSlider: $("led-brightness-slider"),
-    brightnessVal: $("led-brightness-val"),
-    saveBtn: $("save-led-btn"),
-    message: $("led-message"),
-    statusPill: $("led-status-pill")
-  };
-
-  async function loadLedConfig() {
-    if (!ledEls.patternSelect) return;
-    try {
-      const res = await api("/api/led");
-      if (res && res.ok) {
-        if (res.pattern) ledEls.patternSelect.value = res.pattern;
-        if (res.brightness && ledEls.brightnessSlider) {
-          ledEls.brightnessSlider.value = res.brightness;
-          if (ledEls.brightnessVal) ledEls.brightnessVal.textContent = res.brightness;
-        }
-      }
-    } catch (_) {}
-  }
-
-  async function saveLedConfig() {
-    if (!ledEls.patternSelect) return;
-    setMessage(ledEls.message, "Đang gửi cấu hình LED...");
-    try {
-      const pattern = ledEls.patternSelect.value;
-      const brightness = Number(ledEls.brightnessSlider ? ledEls.brightnessSlider.value : 45);
-      const res = await postJson("/api/led", { pattern, brightness });
-      if (res && res.ok) {
-        setMessage(ledEls.message, "Đã cập nhật hiệu ứng LED!", "success");
-      } else {
-        setMessage(ledEls.message, "Lỗi khi cập nhật hiệu ứng LED.", "error");
-      }
-    } catch (err) {
-      setMessage(ledEls.message, `Không lưu được LED: ${err.message}`, "error");
-    }
-  }
-
-  if (ledEls.brightnessSlider && ledEls.brightnessVal) {
-    ledEls.brightnessSlider.addEventListener("input", () => {
-      ledEls.brightnessVal.textContent = ledEls.brightnessSlider.value;
-    });
-  }
-  if (ledEls.saveBtn) {
-    ledEls.saveBtn.addEventListener("click", saveLedConfig);
-  }
-  if (ledEls.patternSelect) {
-    ledEls.patternSelect.addEventListener("change", saveLedConfig);
-  }
-
   /* ==================== WEB OTA CONTROLS ==================== */
   const otaEls = {
     fileInput: $("ota-file-input"),
@@ -2304,7 +2251,6 @@
     });
   }
 
-  loadLedConfig();
   loadOtaInfo();
   els.refreshStatus.addEventListener("click", refreshStatus);
   loadAlertConfig();

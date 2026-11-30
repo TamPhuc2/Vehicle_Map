@@ -20,7 +20,6 @@
 #include "RouteManager.h"
 #include "AlertManager.h"
 #include "ImuManager.h"
-#include "LedManager.h"
 #include "SettingsStore.h"
 #include "SyncGuards.h"
 #if defined(MOTOMAP_NAV_MAP)
@@ -170,17 +169,11 @@ void ConnectionManager::begin() {
         }
         Serial.printf("[ArduinoOTA] Start updating %s\n", type.c_str());
         UiActionQueue::pushStatus("ARDUINO OTA", type.c_str(), TFT_MAGENTA);
-        if (_led != nullptr) {
-            _led->setPattern(LedPattern::PoliceStrobe, 0xFF00FF);
-        }
     });
     ArduinoOTA.onEnd([this]() {
         _otaFsUnmounted = false;
         Serial.println("\n[ArduinoOTA] Update complete. Rebooting...");
         UiActionQueue::pushStatus("OTA SUCCESS", "Rebooting...", TFT_GREEN);
-        if (_led != nullptr) {
-            _led->setPattern(LedPattern::Solid, 0x00FF00);
-        }
     });
     ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
         esp_task_wdt_reset();
@@ -540,8 +533,6 @@ void ConnectionManager::configureRoutes() {
     _server.on("/api/imu/clear-alert", HTTP_POST, [this]() { handleImuClearAlert(); });
     _server.on("/api/blackbox", HTTP_GET, [this]() { handleBlackboxApi(); });
     _server.on("/api/blackbox", HTTP_DELETE, [this]() { handleBlackboxDelete(); });
-    _server.on("/api/led", HTTP_GET, [this]() { handleLedApiGet(); });
-    _server.on("/api/led", HTTP_POST, [this]() { handleLedApiPost(); });
     _server.on("/api/ota/info", HTTP_GET, [this]() { handleOtaInfo(); });
     _server.on(
         "/api/ota/update",
@@ -1345,51 +1336,6 @@ void ConnectionManager::handleBlackboxDelete() {
     sendJson("{\"ok\":true,\"deleted\":true}");
 }
 
-void ConnectionManager::handleLedApiGet() {
-    JsonDocument doc;
-    if (_led != nullptr) {
-        doc["ok"] = true;
-        doc["pattern"] = LedManager::patternName(_led->userPattern());
-        doc["active_pattern"] = LedManager::patternName(_led->pattern());
-        doc["brightness"] = _led->brightness();
-    } else {
-        doc["ok"] = false;
-        doc["error"] = "led_not_available";
-    }
-    String body;
-    serializeJson(doc, body);
-    sendJson(body);
-}
-
-void ConnectionManager::handleLedApiPost() {
-    if (_led == nullptr) {
-        sendError("led_not_available", 503);
-        return;
-    }
-    if (!_server.hasArg("plain")) {
-        sendError("missing_body", 400);
-        return;
-    }
-    JsonDocument doc;
-    DeserializationError error = deserializeJson(doc, _server.arg("plain"));
-    if (error) {
-        sendError("invalid_json", 400);
-        return;
-    }
-    if (!doc["pattern"].isNull()) {
-        const String patternStr = doc["pattern"].as<String>();
-        const LedPattern pat = LedManager::patternFromName(patternStr);
-        _led->setUserPattern(pat);
-    }
-    if (!doc["brightness"].isNull()) {
-        int b = doc["brightness"].as<int>();
-        if (b < 0) b = 0;
-        if (b > 255) b = 255;
-        _led->setBrightness(static_cast<uint8_t>(b));
-    }
-    handleLedApiGet();
-}
-
 void ConnectionManager::handleOtaInfo() {
     const esp_partition_t* running = esp_ota_get_running_partition();
     const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
@@ -1434,16 +1380,10 @@ void ConnectionManager::handleOtaUpdateDone() {
         String err = String("OTA Update failed: ") + Update.errorString();
         Serial.printf("[OTA] %s\n", err.c_str());
         UiActionQueue::pushStatus("OTA ERROR", Update.errorString(), TFT_RED);
-        if (_led != nullptr) {
-            _led->setPattern(LedPattern::PoliceStrobe, 0xFF0000);
-        }
         sendError(err, 500);
     } else {
         Serial.println("[OTA] Update completed successfully! Rebooting in 1s...");
         UiActionQueue::pushStatus("UPDATE SUCCESS", "Rebooting...", TFT_GREEN);
-        if (_led != nullptr) {
-            _led->setPattern(LedPattern::Solid, 0x00FF00);
-        }
         sendJson("{\"ok\":true,\"message\":\"Update successful! Rebooting...\"}");
         _server.client().flush();
         delay(1000);
@@ -1480,9 +1420,6 @@ void ConnectionManager::handleOtaUploadProgress() {
         char detail[48];
         snprintf(detail, sizeof(detail), "Flashing %s", typeName);
         UiActionQueue::pushStatus("OTA UPDATING", detail, TFT_MAGENTA);
-        if (_led != nullptr) {
-            _led->setPattern(LedPattern::PoliceStrobe, 0xFF00FF);
-        }
 
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, cmd)) {
             Update.printError(Serial);

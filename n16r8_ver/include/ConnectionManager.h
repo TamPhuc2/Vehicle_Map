@@ -17,7 +17,6 @@ class SettingsStore;
 class NavigationMapManager;
 class AlertManager;
 class ImuManager;
-class LedManager;
 
 class ConnectionManager {
 public:
@@ -36,7 +35,6 @@ public:
     void loop();
     bool internetConnected() const;
     String webAddress() const;
-    void setLedManager(LedManager* led) { _led = led; }
 
 private:
     enum class NetworkState : uint8_t {
@@ -58,7 +56,6 @@ private:
     NavigationMapManager* _mapManager;
     AlertManager* _alertManager;
     ImuManager* _imu;
-    LedManager* _led = nullptr;
     NetworkState _networkState = NetworkState::Connecting;
     String _stationSsid;
     String _stationPassword;
@@ -127,8 +124,6 @@ private:
     void handleImuClearAlert();
     void handleBlackboxApi();
     void handleBlackboxDelete();
-    void handleLedApiGet();
-    void handleLedApiPost();
     void handleOtaInfo();
     void handleOtaUpdateDone();
     void handleOtaUploadProgress();

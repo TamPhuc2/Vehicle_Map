@@ -9,7 +9,6 @@
 #include "DisplayManager.h"
 #include "GpsManager.h"
 #include "ImuManager.h"
-#include "LedManager.h"
 #include "MediaManager.h"
 #include "ModeController.h"
 #if defined(MOTOMAP_NAV_MAP)
@@ -29,7 +28,6 @@ ImuManager imuManager(&alertManager, &gpsManager);
 MediaManager mediaManager(&displayManager);
 ModeController modeController(&displayManager);
 RouteManager routeManager(&gpsManager, &settingsStore);
-LedManager ledManager(PinConfig::kRgbLedPin);
 #if defined(MOTOMAP_NAV_MAP)
 NavigationMapManager navigationMapManager(&displayManager, &routeManager);
 #endif
@@ -179,7 +177,6 @@ void setup() {
     esp_task_wdt_init(10, true);
 
     buttonManager.begin();
-    ledManager.begin();
     displayManager.begin();
     settingsStore.begin();
     alertManager.begin();
@@ -192,7 +189,6 @@ void setup() {
     modeController.begin();
     routeManager.begin(onNavigationUpdate);
 
-    connectionManager.setLedManager(&ledManager);
     connectionManager.begin();
 
     if (!isNavigationActiveState(routeManager.state()) && mediaManager.hasSavedImage()) {
@@ -209,7 +205,6 @@ void loop() {
     processPendingUiActions();
 
     buttonManager.loop();
-    ledManager.loop();
     gpsManager.loop();
 
     if (OtaGuard::isActive()) {
@@ -293,17 +288,6 @@ void loop() {
         return; // Skip all normal processing during SOS countdown
     }
     // ─────────────────────────────────────────────────────────────────────────
-
-    static uint32_t s_lastLedUpdate = 0;
-    if (millis() - s_lastLedUpdate >= 100) {
-        s_lastLedUpdate = millis();
-        const bool fall = imuManager.isFallDetected();
-        const bool nav = (routeState == RouteState::Navigating);
-        const bool turn = nav && (routeManager.currentNavigation().distanceToTurnM > 0 &&
-                                  routeManager.currentNavigation().distanceToTurnM <= 80);
-        const bool gpsOk = gpsManager.snapshot().valid;
-        ledManager.updateFromSystem(fall, nav, turn, gpsOk, internetOk);
-    }
 
     if (buttonManager.wasPressed()) {
         Serial.printf("[BUTTON] Clicked! Mode: %s, hasTestImage: %s, hasSavedImage: %s\n",

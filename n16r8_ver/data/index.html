@@ -290,33 +290,6 @@
         </form>
       </section>
 
-      <!-- Cài đặt Hiệu ứng LED RGB Onboard -->
-      <section class="card">
-        <div class="card-heading">
-          <h2>Hiệu ứng LED RGB (WS2812)</h2>
-          <span id="led-status-pill" class="status-pill status-online">Đang chạy</span>
-        </div>
-        <p class="muted">Tùy chỉnh hiệu ứng LED RGB tích hợp trên board ESP32-S3 (chân GPIO 48). Đèn tự động đổi sang chớp đỏ khẩn cấp khi xe ngã.</p>
-        
-        <div class="stack-form">
-          <label for="led-pattern-select">Chế độ hiệu ứng</label>
-          <select id="led-pattern-select" class="select-control">
-            <option value="rainbow" selected>LED đuổi quang phổ (Rainbow Chase - Mặc định)</option>
-            <option value="police">Chớp kép cảnh sát (Police Strobe)</option>
-            <option value="turn_signal">Nháy vàng xi-nhan (Turn Signal)</option>
-            <option value="off">Tắt LED</option>
-          </select>
-
-          <label for="led-brightness-slider" style="margin-top: 8px;">Độ sáng: <span id="led-brightness-val">45</span>/255</label>
-          <input id="led-brightness-slider" type="range" min="5" max="255" value="45" style="width: 100%; accent-color: var(--primary);">
-
-          <div class="button-row" style="margin-top: 10px;">
-            <button id="save-led-btn" class="button button-primary" type="button">Áp dụng hiệu ứng</button>
-          </div>
-          <p id="led-message" class="message" role="status"></p>
-        </div>
-      </section>
-
       <!-- Chế độ Nhà phát triển (Developer Mode Switch) -->
       <section class="card">
         <div class="card-heading">

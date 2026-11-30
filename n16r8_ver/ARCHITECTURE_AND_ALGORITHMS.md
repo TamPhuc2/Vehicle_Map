@@ -16,7 +16,6 @@ Dự án chạy trên vi điều khiển **ESP32-S3 N16R8** (240 MHz Dual-Core X
 | **Module GPS (NEO-6M/7M/8M)** | UART (`9600 bps`, 8N1) | `RX=17` (nối TX GPS), `TX=18` (nối RX GPS) | `GpsManager` |
 | **Cảm biến IMU (MPU-6050 / MPU-6500 / 9250)** | I2C (`0x68` hoặc `0x69`) | `SDA=8`, `SCL=7` | `ImuManager` (tần số lấy mẫu 50 Hz) |
 | **Nút nhấn vật lý rời** | GPIO `INPUT_PULLUP` | `GPIO 14` ↔ `GND` (Active `LOW`, debounce 25 ms) | `ButtonManager` |
-| **LED RGB WS2812** | Digital 1-wire | `GPIO 48` (LED RGB tích hợp trên DevKitC-1) | `LedManager` |
 
 ---
 
@@ -26,7 +25,7 @@ ESP32-S3 có 2 nhân vật lý. Dự án tách biệt rõ tác vụ **UI/Realtim
 
 ### Phân bổ Core
 - **Core 1 (`loopTask` — Arduino loop)**:
-  - Đọc GPS UART (`gpsManager.loop()`), đọc nút nhấn (`buttonManager.loop()`), cập nhật LED (`ledManager.loop()`).
+  - Đọc GPS UART (`gpsManager.loop()`), đọc nút nhấn (`buttonManager.loop()`).
   - Xử lý giao diện TFT (`DisplayManager`, `ModeController`, `NavigationMapManager::loop()`, `MediaManager::loop()`).
   - Quản lý đếm ngược **SOS 30 giây** trên màn hình khi có cảnh báo té ngã.
   - Nhận yêu cầu cập nhật UI từ Core 0 thông qua hàng đợi `UiActionQueue`.
@@ -190,6 +189,5 @@ Nguồn: [`src/ConnectionManager.cpp`](src/ConnectionManager.cpp)
 
 ---
 
-### 4.8. LED RGB Trạng thái & Phát Media
-- **LED RGB WS2812 ([`src/LedManager.cpp`](src/LedManager.cpp))**: Hỗ trợ hiệu ứng `RainbowChase`, `PoliceStrobe`, `TurnSignal`, `SosFallAlert`, `Solid`, `Off` với thứ tự ưu tiên hệ thống: **Té ngã (SOS đỏ nhấp nháy)** > **Sắp đến ngã rẽ ($\le 80\text{ m}$)** > **Đang dẫn đường** > **Trạng thái GPS/Wi-Fi / Hiệu ứng người dùng chọn**.
+### 4.8. Phát Media
 - **Media ([`src/MediaManager.cpp`](src/MediaManager.cpp))**: Giải mã ảnh JPEG bằng `TJpg_Decoder` trực tiếp ra ST7789 từ RAM (streaming `/media/frame`), ảnh tĩnh lưu trong LittleFS (`/saved_image.jpg`), hoặc chuỗi frame animation trong `/animation/`.

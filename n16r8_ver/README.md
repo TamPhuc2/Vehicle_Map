@@ -55,8 +55,6 @@ Equipped with an onboard GPS receiver, a 6-DoF inertial measurement unit (IMU), 
    Displays an enlarged high-contrast QR code for instant smartphone connection when connected to Wi-Fi/4G. Reverts to the clean AP standby screen as soon as connection is lost.
 8. **Dual-Bank OTA & Wireless Updating:**  
    Fail-safe dual-bank architecture (`app0` 4.5MB, `app1` 4.5MB) with automatic rollback protection. Supports in-browser Web OTA flashing directly from smartphone/PC as well as LAN ArduinoOTA via port 3232.
-9. **Onboard WS2812 RGB Status Indicator:**  
-   Hardware-driven RGB LED on GPIO 48 providing real-time visual feedback: 360° spectrum chase, high-visibility police strobe, amber turn indicators, and emergency SOS flashes.
 
 ---
 
@@ -76,7 +74,6 @@ Equipped with an onboard GPS receiver, a 6-DoF inertial measurement unit (IMU), 
 | **MPU-6050 IMU** | SDA | **GPIO 8** | I2C Data (SDA) |
 | | SCL | **GPIO 7** | I2C Clock (SCL) |
 | | VCC / GND | 3V3 / GND | Power & Ground |
-| **Onboard RGB LED** | DATA | **GPIO 48** | WS2812 Addressable RGB LED |
 | **External Button** | Pin 1 | **GPIO 14** | External Pushbutton (Pin 2 connects to GND, active LOW) |
 
 ---
@@ -114,7 +111,7 @@ cd n16r8_ver
 The Web Server runs locally on ESP32-S3 with a dark-themed responsive interface:
 - **Collapsible Sidebar:** Tap the hamburger icon on top-left to toggle between:
   - 🗺️ **Home & Maps:** Hotspot Wi-Fi config, Destination search, Leaflet Map with Retina 512px tiles, turn-by-turn status, offline map downloader, and media/animation uploader.
-  - ⚙️ **Settings:** Zalo SOS alert ON/OFF toggle switch, recipient phone numbers, onboard RGB LED pattern/brightness controls, and Developer Mode toggle.
+  - ⚙️ **Settings:** Zalo SOS alert ON/OFF toggle switch, recipient phone numbers, and Developer Mode toggle.
 - **Developer Mode Switch:**
   - *Standard Mode (Default):* Clean rider-focused interface hiding debug sensors, gateway credentials, and OTA controls.
   - *Developer Mode (Active):* Unlocks advanced fields for Cloudflare Gateway URL, Bearer Auth Token, diagnostic endpoints (`/api/status`, `/api/imu`, `/api/alert-config`, `/api/ota/info`), **real-time IMU Tilt & Fall Detection monitor**, and in-browser **Web OTA Firmware & Filesystem Updater**.
@@ -169,8 +166,6 @@ Thiết bị tích hợp module định vị vệ tinh GPS, cảm biến đo chu
    Khi có mạng Wi-Fi/4G, màn hình hiển thị mã QR phóng to để điện thoại quét kết nối nhanh. Khi ngắt 4G hoặc mất kết nối, màn hình lập tức hạ về giao diện chờ ban đầu không mã QR.
 8. **Nạp phần mềm từ xa (Dual-Bank OTA):**  
    Cấu trúc 2 phân vùng ứng dụng độc lập (`app0` 4.5MB, `app1` 4.5MB) chống brick thiết bị. Hỗ trợ nạp Web OTA trực tiếp từ trình duyệt và nạp qua mạng LAN ArduinoOTA (port 3232).
-9. **Đèn chỉ báo RGB WS2812 tích hợp:**  
-   Điều khiển trực tiếp bóng LED RGB trên chân GPIO 48: hiệu ứng LED đuổi quang phổ, chớp kép cảnh sát, nháy vàng xi-nhan và chớp đỏ dồn dập khi té ngã.
 
 ---
 
@@ -190,7 +185,6 @@ Thiết bị tích hợp module định vị vệ tinh GPS, cảm biến đo chu
 | **Cảm biến IMU MPU-6050** | SDA | **GPIO 8** | Dữ liệu I2C (SDA) |
 | | SCL | **GPIO 7** | Xung nhịp I2C (SCL) |
 | | VCC / GND | 3V3 / GND | Nguồn & Mass |
-| **LED RGB tích hợp** | DATA | **GPIO 48** | LED RGB WS2812 điều khiển màu |
 | **Nút nhấn rời** | Chân 1 của nút | **GPIO 14** | Nút chuyển chế độ (Chân 2 nối GND) |
 
 ---
@@ -228,7 +222,7 @@ cd n16r8_ver
 2. **Thanh bên điều hướng (Collapsible Sidebar):**
    - Bấm vào biểu tượng 3 dấu gạch ở góc trên bên trái để mở thanh bên.
    - **Trang chủ & Bản đồ:** Nhập Wi-Fi hotspot của điện thoại, tìm kiếm điểm đến, xem lộ trình dẫn đường, tải bản đồ offline và quản lý ảnh/video hiển thị.
-   - **Cài đặt:** Gạt công tắc bật/tắt chế độ gửi tin nhắn qua Zalo, nhập số điện thoại người nhận cứu hộ, tùy chỉnh hiệu ứng/độ sáng đèn LED RGB, và quản lý các tùy chọn thiết bị.
+   - **Cài đặt:** Gạt công tắc bật/tắt chế độ gửi tin nhắn qua Zalo, nhập số điện thoại người nhận cứu hộ, và quản lý các tùy chọn thiết bị.
 3. **Chế độ Nhà phát triển (Developer Mode):**
    - Mặc định ở chế độ người dùng: giao diện gọn gàng, ẩn toàn bộ màn hình debug cảm biến té ngã IMU, URL máy chủ Cloudflare, Auth Token và khu vực nạp OTA để đảm bảo an toàn và trực quan.
    - Khi bật công tắc **Chế độ Nhà phát triển**: hiển thị đầy đủ Cloudflare Gateway URL, Gateway Auth Token, bảng liên kết kiểm tra nhanh các API hệ thống (`/api/status`, `/api/imu`, `/api/alert-config`, `/api/ota/info`), **khối giám sát & chẩn đoán cảm biến góc nghiêng IMU theo thời gian thực**, và **công cụ nạp Firmware/Filesystem từ xa (Web OTA)** trực tiếp trên trình duyệt.
@@ -272,7 +266,6 @@ n16r8_ver/
 │   ├── DisplayConfig.h               # Thông số phần cứng màn hình LCD ST7789
 │   ├── DisplayManager.h              # Quản lý đồ họa LovyanGFX, mã QR, màn hình chờ
 │   ├── ImuManager.h                  # Đọc cảm biến MPU-6050, lọc bù & phục hồi bus I2C
-│   ├── LedManager.h                  # Quản lý hiệu ứng đèn RGB WS2812 onboard
 │   ├── MediaManager.h                # Quản lý ảnh chờ, stream JPEG và animation PSRAM
 │   ├── ModeController.h              # Điều phối 3 chế độ hiển thị (Idle/Navigation/Media)
 │   ├── NavMath.h                     # Thuật toán Polyline6, Haversine, lọc bù & FSM té ngã
