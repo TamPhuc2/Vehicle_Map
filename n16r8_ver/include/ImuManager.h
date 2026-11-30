@@ -48,6 +48,10 @@ public:
     bool isFallDetected() const;
     bool isSensorConnected() const;
 
+    // Enable or disable fall alert detection while keeping 50 Hz sensor sampling active
+    void setFallDetectionEnabled(bool enabled);
+    bool isFallDetectionEnabled() const;
+
     // Raised when fall is newly confirmed — main loop should start SOS countdown
     bool isFallPending() const;
 
@@ -74,6 +78,7 @@ private:
     bool _useRepeatedStart = true;
     uint8_t _consecutiveErrors = 0;
     std::atomic<bool> _sensorReady{false};
+    std::atomic<bool> _fallDetectionEnabled{true};
     std::atomic<bool> _fallAlertActive{false};
     std::atomic<bool> _fallPending{false};      // set when fall confirmed, cleared after countdown
     std::atomic<uint8_t> _detectedAddr{0};

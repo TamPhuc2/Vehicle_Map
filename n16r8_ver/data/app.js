@@ -1620,8 +1620,8 @@
   function updateAlertToggleUi(enabled, busy = false, lastStatus = "") {
     if (els.alertToggleDesc) {
       els.alertToggleDesc.textContent = enabled
-        ? "Đang bật: Tự động gửi tin nhắn SOS kèm vị trí GPS khi phát hiện té ngã"
-        : "Đang tắt: Không gửi tin nhắn cảnh báo qua Zalo";
+        ? "Đang bật: Hiện màn hình SOS khi phát hiện té ngã và tự động gửi tin nhắn Zalo"
+        : "Đang tắt: Không hiện cảnh báo té ngã trên màn hình và không gửi Zalo (cảm biến vẫn đọc nền)";
     }
     if (els.alertStatusPill) {
       if (busy) {
@@ -1656,7 +1656,7 @@
     if (!els.alertEnabled) return;
     const isEnabled = els.alertEnabled.checked;
     updateAlertToggleUi(isEnabled);
-    if (els.alertMessage) setMessage(els.alertMessage, isEnabled ? "Đang bật chế độ gửi Zalo..." : "Đang tắt chế độ gửi Zalo...");
+    if (els.alertMessage) setMessage(els.alertMessage, isEnabled ? "Đang bật cảnh báo té ngã & gửi Zalo..." : "Đang tắt cảnh báo té ngã & gửi Zalo...");
     try {
       const res = await api("/api/alert-config", {
         method: "POST",
@@ -1667,12 +1667,12 @@
         if (els.alertMessage) {
           setMessage(
             els.alertMessage,
-            isEnabled ? "Đã bật chế độ gửi tin nhắn qua Zalo!" : "Đã tắt chế độ gửi tin nhắn qua Zalo.",
+            isEnabled ? "Đã bật cảnh báo té ngã & gửi tin nhắn Zalo!" : "Đã tắt cảnh báo té ngã & gửi tin nhắn Zalo.",
             "success"
           );
         }
       } else {
-        throw new Error((res && res.error) || "Không thể cập nhật trạng thái Zalo");
+        throw new Error((res && res.error) || "Không thể cập nhật trạng thái cảnh báo");
       }
     } catch (err) {
       els.alertEnabled.checked = !isEnabled;

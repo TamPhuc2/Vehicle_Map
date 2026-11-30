@@ -1232,6 +1232,9 @@ void ConnectionManager::handleAlertConfigPost() {
     }
 
     if (_settings->saveAlertConfig(config)) {
+        if (_imu != nullptr) {
+            _imu->setFallDetectionEnabled(config.enabled);
+        }
         sendJson("{\"ok\":true,\"saved\":true}");
     } else {
         sendError("failed_to_save_alert_config", 500);
@@ -1288,6 +1291,7 @@ void ConnectionManager::handleImuApi() {
     doc["pitch"] = data.pitch;
     doc["fall_detected"] = data.fallDetected;
     doc["fall_duration_ms"] = data.fallDurationMs;
+    doc["fall_detection_enabled"] = _imu->isFallDetectionEnabled();
 
     String body;
     serializeJson(doc, body);

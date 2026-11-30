@@ -353,6 +353,12 @@ void ImuManager::runTask() {
 }
 
 void ImuManager::evaluateFall(ImuData& current, uint32_t now) {
+    if (!_fallDetectionEnabled.load(std::memory_order_acquire)) {
+        current.fallDetected = false;
+        current.fallDurationMs = 0;
+        return;
+    }
+
     bool shouldDispatch = false;
     {
         if (xSemaphoreTake(_mutex, pdMS_TO_TICKS(20)) != pdTRUE) {
@@ -445,6 +451,31 @@ uint8_t ImuManager::whoAmI() const {
 
 uint32_t ImuManager::i2cErrorCount() const {
     return _i2cErrorCount.load(std::memory_order_acquire);
+}
+
+void ImuManager::setFallDetectionEnabled(bool enabled) {
+    const bool previous = _fallDetectionEnabled.exchange(enabled, std::memory_order_acq_rel);
+    if (!enabled) {
+        if (_mutex != nullptr && xSemaphoreTake(_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            _fallFsm.reset();
+            _latestData.fallDetected = false;
+            _latestData.fallDurationMs = 0;
+            _alertDispatched = false;
+            xSemaphoreGive(_mutex);
+        } else {
+            _alertDispatched = false;
+        }
+        _fallAlertActive.store(false, std::memory_order_release);
+        _fallPending.store(false, std::memory_order_release);
+    }
+    if (previous != enabled) {
+        Serial.printf("[IMU] Fall detection & SOS alerts %s (sensor sampling stays active).\n",
+                      enabled ? "ENABLED" : "DISABLED");
+    }
+}
+
+bool ImuManager::isFallDetectionEnabled() const {
+    return _fallDetectionEnabled.load(std::memory_order_acquire);
 }
 
 void ImuManager::clearFallAlert() {

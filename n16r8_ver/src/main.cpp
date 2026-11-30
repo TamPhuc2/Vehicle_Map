@@ -181,6 +181,11 @@ void setup() {
     settingsStore.begin();
     alertManager.begin();
     imuManager.begin();
+    {
+        AlertConfig initialAlertCfg;
+        settingsStore.loadAlertConfig(initialAlertCfg);
+        imuManager.setFallDetectionEnabled(initialAlertCfg.enabled);
+    }
     gpsManager.begin();
     mediaManager.begin();
 #if defined(MOTOMAP_NAV_MAP)
