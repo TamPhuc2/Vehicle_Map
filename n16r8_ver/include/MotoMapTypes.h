@@ -54,6 +54,9 @@ struct DestinationData {
     bool active = false;
     double latitude = 0.0;
     double longitude = 0.0;
+    bool hasOrigin = false;
+    double originLat = 0.0;
+    double originLon = 0.0;
     String label;
     String vehicle = "motorcycle";
 };
@@ -63,6 +66,12 @@ struct AlertConfig {
     String gatewayUrl;
     String authKey;
     String chatIds;
+};
+
+struct CloudOtaConfig {
+    String manifestUrl;
+    String authKey;
+    bool autoCheck = false;
 };
 
 struct AlertEvent {
@@ -89,6 +98,7 @@ struct NavigationData {
     float speedKmh = 0.0F;
     uint8_t satellites = 0;
     bool gpsValid = false;
+    bool usingAssistedOrigin = false;
     bool wifiConnected = false;
     double latitude = 0.0;
     double longitude = 0.0;

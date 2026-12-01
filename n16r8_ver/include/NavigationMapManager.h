@@ -43,6 +43,7 @@ public:
 
     bool saveOfflineTile(const TileKey& tile, const uint8_t* data, size_t length);
     void requestCacheInvalidation();
+    void forceRedraw();
     static bool writeOfflineTileFile(const TileKey& tile, const uint8_t* data, size_t length);
     static bool deleteOfflineTiles();
     static void getOfflineTileStats(size_t& count, size_t& totalBytes);

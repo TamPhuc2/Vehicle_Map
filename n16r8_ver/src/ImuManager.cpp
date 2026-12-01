@@ -377,7 +377,10 @@ void ImuManager::evaluateFall(ImuData& current, uint32_t now) {
             if (step.newlyCleared) {
                 Serial.println("[IMU] Vehicle righted. Fall alert cleared.");
             }
-            _alertDispatched = false;
+            if (!_fallPending.load(std::memory_order_acquire) &&
+                !_fallConfirmedSent.load(std::memory_order_acquire)) {
+                _alertDispatched = false;
+            }
         }
         xSemaphoreGive(_mutex);
     }
@@ -389,7 +392,12 @@ void ImuManager::evaluateFall(ImuData& current, uint32_t now) {
         snprintf(event.event, sizeof(event.event), "Fall Detected (Roll: %.0f deg)", current.roll);
         snprintf(event.status, sizeof(event.status), "Auto-Triggered by IMU");
         populateAlertLocation(event);
-        _pendingAlertEvent = event;
+        if (_mutex != nullptr && xSemaphoreTake(_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            _pendingAlertEvent = event;
+            xSemaphoreGive(_mutex);
+        } else {
+            _pendingAlertEvent = event;
+        }
         _fallPending.store(true, std::memory_order_release);
         Serial.println("[IMU] Fall pending — waiting for SOS countdown on Core 1.");
     }
@@ -467,6 +475,7 @@ void ImuManager::setFallDetectionEnabled(bool enabled) {
         }
         _fallAlertActive.store(false, std::memory_order_release);
         _fallPending.store(false, std::memory_order_release);
+        _fallConfirmedSent.store(false, std::memory_order_release);
     }
     if (previous != enabled) {
         Serial.printf("[IMU] Fall detection & SOS alerts %s (sensor sampling stays active).\n",
@@ -484,12 +493,14 @@ void ImuManager::clearFallAlert() {
         _fallAlertActive.store(false, std::memory_order_release);
         _latestData.fallDetected = false;
         _latestData.fallDurationMs = 0;
+        _alertDispatched = false;
         xSemaphoreGive(_mutex);
     } else {
         _fallAlertActive.store(false, std::memory_order_release);
+        _alertDispatched = false;
     }
     _fallPending.store(false, std::memory_order_release);
-    _alertDispatched = false;
+    _fallConfirmedSent.store(false, std::memory_order_release);
     Serial.println("[IMU] Fall alert cleared (user cancelled or manually reset).");
 }
 
@@ -497,7 +508,19 @@ bool ImuManager::isFallPending() const {
     return _fallPending.load(std::memory_order_acquire);
 }
 
+bool ImuManager::isFallAlertConfirmed() const {
+    return _fallConfirmedSent.load(std::memory_order_acquire);
+}
+
 void ImuManager::confirmFallAlert() {
+    AlertEvent eventToSend{};
+    if (_mutex != nullptr && xSemaphoreTake(_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        eventToSend = _pendingAlertEvent;
+        xSemaphoreGive(_mutex);
+    } else {
+        eventToSend = _pendingAlertEvent;
+    }
+
     // Save crash blackbox to LittleFS before sending the Zalo alert
     saveBlackboxToFile();
 
@@ -506,22 +529,23 @@ void ImuManager::confirmFallAlert() {
     if (_gps != nullptr) {
         const GpsSnapshot live = _gps->snapshot();
         if (live.valid) {
-            _pendingAlertEvent.latitude = live.latitude;
-            _pendingAlertEvent.longitude = live.longitude;
-            _pendingAlertEvent.speedKmh = live.speedKmh;
-            _pendingAlertEvent.courseDeg = live.courseDeg;
-            _pendingAlertEvent.locationValid = true;
-            _pendingAlertEvent.locationIsStale = false;
-            _pendingAlertEvent.locationAgeSec = 0;
-        } else if (!_pendingAlertEvent.locationValid) {
-            populateAlertLocation(_pendingAlertEvent);
+            eventToSend.latitude = live.latitude;
+            eventToSend.longitude = live.longitude;
+            eventToSend.speedKmh = live.speedKmh;
+            eventToSend.courseDeg = live.courseDeg;
+            eventToSend.locationValid = true;
+            eventToSend.locationIsStale = false;
+            eventToSend.locationAgeSec = 0;
+        } else if (!eventToSend.locationValid) {
+            populateAlertLocation(eventToSend);
         }
     }
 
     _fallPending.store(false, std::memory_order_release);
+    _fallConfirmedSent.store(true, std::memory_order_release);
 
     if (_alertManager != nullptr) {
-        _alertManager->triggerAlert(_pendingAlertEvent);
+        _alertManager->triggerAlert(eventToSend);
         Serial.println("[IMU] Fall alert confirmed — Zalo notification triggered.");
     }
 }

@@ -170,6 +170,17 @@ bool RouteManager::setDestination(const DestinationData& destination, String* er
 
     DestinationData saved = destination;
     saved.vehicle = saved.vehicle == "car" ? "car" : "motorcycle";
+    if (saved.hasOrigin) {
+        const bool originValid = std::isfinite(saved.originLat) && std::isfinite(saved.originLon) &&
+                                 saved.originLat >= -90.0 && saved.originLat <= 90.0 &&
+                                 saved.originLon >= -180.0 && saved.originLon <= 180.0 &&
+                                 (fabs(saved.originLat) > 0.0001 || fabs(saved.originLon) > 0.0001);
+        if (!originValid) {
+            saved.hasOrigin = false;
+            saved.originLat = 0.0;
+            saved.originLon = 0.0;
+        }
+    }
     if (_settings != nullptr && !_settings->saveDestination(saved)) {
         if (error != nullptr) *error = "destination_save_failed";
         return false;
@@ -185,6 +196,7 @@ bool RouteManager::setDestination(const DestinationData& destination, String* er
     _pendingResult.ready = false;
     _fetchInFlight = false;
     _hasRoute = false;
+    _routeFromAssistedOrigin = false;
     _rerouteRequested = false;
     _offRouteFixes = 0;
     _lastError = "";
@@ -200,10 +212,12 @@ void RouteManager::stop() {
     RouteLock lock(_mutex);
     if (!lock.locked()) return;
     _destination.active = false;
+    _destination.hasOrigin = false;
     ++_generation;
     _pendingResult.ready = false;
     _fetchInFlight = false;
     _hasRoute = false;
+    _routeFromAssistedOrigin = false;
     _rerouteRequested = false;
     _state = RouteState::Idle;
     _pendingControl = PendingControl::Stop;
@@ -237,6 +251,7 @@ void RouteManager::applyPendingControlAndResult(const GpsSnapshot& position) {
                 hasResult = true;
                 resultCopy.ok = _pendingResult.ok;
                 resultCopy.isReroute = _pendingResult.isReroute;
+                resultCopy.fromAssistedOrigin = _pendingResult.fromAssistedOrigin;
                 resultCopy.generation = _pendingResult.generation;
                 resultCopy.distanceM = _pendingResult.distanceM;
                 resultCopy.durationS = _pendingResult.durationS;
@@ -275,7 +290,20 @@ void RouteManager::applyPendingControlAndResult(const GpsSnapshot& position) {
         _currentStepIndex = 0;
         _nearestRouteIndex = 0;
         ++_routeRevision;
-        emitNavigation(NavigationState::Start, "WAITING FOR GPS", &position);
+        DestinationData destCopy;
+        {
+            RouteLock lock(_mutex);
+            destCopy = _destination;
+        }
+        if (!position.valid && destCopy.hasOrigin) {
+            GpsSnapshot originPos = position;
+            originPos.valid = false;
+            originPos.latitude = destCopy.originLat;
+            originPos.longitude = destCopy.originLon;
+            emitNavigation(NavigationState::Start, "USING PHONE ORIGIN", &originPos, true);
+        } else {
+            emitNavigation(NavigationState::Start, "WAITING FOR GPS", &position);
+        }
     } else if (control == PendingControl::Reroute) {
         emitNavigation(NavigationState::OffRoute, "REROUTE REQUESTED", &position);
     }
@@ -291,9 +319,12 @@ void RouteManager::applyPendingControlAndResult(const GpsSnapshot& position) {
                 ++_currentStepIndex;
             }
             _nearestRouteIndex = 0;
+            DestinationData destCopy;
             {
                 RouteLock lock(_mutex);
                 _hasRoute = true;
+                _routeFromAssistedOrigin = resultCopy.fromAssistedOrigin && !position.valid;
+                destCopy = _destination;
                 ++_routeRevision;
                 _lastError = "";
                 _state = RouteState::Navigating;
@@ -301,7 +332,17 @@ void RouteManager::applyPendingControlAndResult(const GpsSnapshot& position) {
                 _offRouteFixes = 0;
                 _lastRerouteMs = millis();
             }
-            emitNavigation(NavigationState::Start, "NAVIGATION", &position);
+            if (position.valid) {
+                emitNavigation(NavigationState::Start, "NAVIGATION", &position, false);
+            } else if (destCopy.hasOrigin) {
+                GpsSnapshot originPos = position;
+                originPos.valid = false;
+                originPos.latitude = destCopy.originLat;
+                originPos.longitude = destCopy.originLon;
+                emitNavigation(NavigationState::Start, "WAITING NEO-6M GPS", &originPos, true);
+            } else {
+                emitNavigation(NavigationState::Start, "NAVIGATION", &position, false);
+            }
         } else {
             {
                 RouteLock lock(_mutex);
@@ -343,13 +384,66 @@ void RouteManager::loop(bool internetConnected) {
     if (!dest.valid || !dest.active) return;
 
     if (!position.valid) {
-        {
-            RouteLock lock(_mutex);
-            _state = RouteState::WaitingGps;
+        if (!dest.hasOrigin) {
+            {
+                RouteLock lock(_mutex);
+                _state = RouteState::WaitingGps;
+            }
+            if (millis() - _lastWaitingDisplayMs >= 3000) {
+                _lastWaitingDisplayMs = millis();
+                emitNavigation(NavigationState::Update, "WAITING FOR GPS", &position);
+            }
+            return;
         }
-        if (millis() - _lastWaitingDisplayMs >= 3000) {
-            _lastWaitingDisplayMs = millis();
-            emitNavigation(NavigationState::Update, "WAITING FOR GPS", &position);
+
+        GpsSnapshot originPos = position;
+        originPos.valid = false;
+        originPos.latitude = dest.originLat;
+        originPos.longitude = dest.originLon;
+
+        if (!hasRouteVal && !inFlight && !OtaGuard::isActive() &&
+            static_cast<int32_t>(millis() - nextAttempt) >= 0) {
+            if (!internetConnected) {
+                {
+                    RouteLock lock(_mutex);
+                    _state = RouteState::WaitingGps;
+                }
+                if (millis() - _lastWaitingDisplayMs >= 3000) {
+                    _lastWaitingDisplayMs = millis();
+                    emitNavigation(NavigationState::Update, "OFFLINE - WAITING", &originPos, true);
+                }
+                return;
+            }
+
+            RouteFetchJob job{};
+            job.startLat = dest.originLat;
+            job.startLon = dest.originLon;
+            job.destLat = dest.latitude;
+            job.destLon = dest.longitude;
+            job.generation = gen;
+            job.isReroute = false;
+            job.fromAssistedOrigin = true;
+
+            if (_routeQueue != nullptr && xQueueSend(_routeQueue, &job, 0) == pdTRUE) {
+                {
+                    RouteLock lock(_mutex);
+                    _fetchInFlight = true;
+                    _state = RouteState::Requesting;
+                }
+                emitNavigation(NavigationState::Start, "CALCULATING ROUTE", &originPos, true);
+            }
+            return;
+        }
+
+        if (hasRouteVal) {
+            {
+                RouteLock lock(_mutex);
+                _state = RouteState::Navigating;
+            }
+            if (millis() - _lastWaitingDisplayMs >= 3000) {
+                _lastWaitingDisplayMs = millis();
+                emitNavigation(NavigationState::Update, "WAITING NEO-6M GPS", &originPos, true);
+            }
         }
         return;
     }
@@ -437,6 +531,7 @@ void RouteManager::routeWorkerLoop() {
             if (job.generation == _generation) {
                 _pendingResult.ok = ok;
                 _pendingResult.isReroute = job.isReroute;
+                _pendingResult.fromAssistedOrigin = job.fromAssistedOrigin;
                 _pendingResult.generation = job.generation;
                 _pendingResult.distanceM = distanceM;
                 _pendingResult.durationS = durationS;
@@ -797,8 +892,20 @@ void RouteManager::updateForPosition(const GpsSnapshot& position, bool internetC
                                                  step->longitude);
     }
 
+    bool wasAssistedOrigin = false;
+    {
+        RouteLock lock(_mutex);
+        wasAssistedOrigin = _routeFromAssistedOrigin;
+        _routeFromAssistedOrigin = false;
+    }
+
     if (nearestDistance > kOffRouteDistanceM) {
-        if (_offRouteFixes < 255) ++_offRouteFixes;
+        if (wasAssistedOrigin) {
+            _offRouteFixes = kOffRouteFixCount;
+            _lastRerouteMs = 0;
+        } else if (_offRouteFixes < 255) {
+            ++_offRouteFixes;
+        }
     } else {
         _offRouteFixes = 0;
     }
@@ -828,9 +935,11 @@ void RouteManager::updateForPosition(const GpsSnapshot& position, bool internetC
 
 void RouteManager::emitNavigation(NavigationState navigationState,
                                   const String& status,
-                                  const GpsSnapshot* position) {
+                                  const GpsSnapshot* position,
+                                  bool usingAssistedOrigin) {
     NavigationData data;
     data.state = navigationState;
+    data.usingAssistedOrigin = usingAssistedOrigin;
     data.wifiConnected = WiFi.status() == WL_CONNECTED;
     if (position != nullptr) {
         data.gpsValid = position->valid;
@@ -856,7 +965,7 @@ void RouteManager::emitNavigation(NavigationState navigationState,
         const RouteStep& step = _routeSteps[_currentStepIndex];
         data.maneuver = step.maneuver;
         data.roadName = String(step.roadName);
-        if (position != nullptr && position->valid) {
+        if (position != nullptr && (position->valid || usingAssistedOrigin)) {
             data.distanceToTurnM = static_cast<uint32_t>(NavMath::distanceMeters(position->latitude,
                                                                                  position->longitude,
                                                                                  step.latitude,

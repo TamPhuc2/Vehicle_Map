@@ -133,6 +133,16 @@ async function sendZaloMessage(botToken, chatId, text) {
   }
 }
 
+function isSafeOtaFilename(name) {
+  return typeof name === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(name) && !name.includes("..");
+}
+
+function verifyBearer(request, expectedKey) {
+  if (!expectedKey) return true;
+  const authHeader = request.headers.get("Authorization");
+  return authHeader === `Bearer ${expectedKey}`;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -142,9 +152,148 @@ export default {
       return new Response(null, {
         headers: {
           "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type, Authorization"
         }
+      });
+    }
+
+    // =========================================================================
+    // ROUTE: CLOUD OTA MANIFEST & BINARY STORAGE (Cloudflare R2)
+    // =========================================================================
+    if (url.pathname === "/ota/manifest") {
+      if (request.method === "GET") {
+        if (!verifyBearer(request, env.OTA_AUTH_KEY || env.GATEWAY_AUTH_KEY)) {
+          return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        if (!env.OTA_BUCKET) {
+          return new Response(JSON.stringify({ error: "OTA_BUCKET R2 is not bound" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        const obj = await env.OTA_BUCKET.get("manifest.json");
+        if (!obj) {
+          return new Response(JSON.stringify({ error: "manifest_not_found" }), {
+            status: 404,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        return new Response(obj.body, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "no-store",
+            "Access-Control-Allow-Origin": "*"
+          }
+        });
+      }
+
+      if (request.method === "PUT") {
+        if (!verifyBearer(request, env.OTA_ADMIN_KEY || env.OTA_AUTH_KEY || env.GATEWAY_AUTH_KEY)) {
+          return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        if (!env.OTA_BUCKET) {
+          return new Response(JSON.stringify({ error: "OTA_BUCKET R2 is not bound" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        let body;
+        try {
+          body = await request.json();
+        } catch {
+          return new Response(JSON.stringify({ error: "Invalid JSON manifest" }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        if (!body || (!body.fw_version && !body.fs_version)) {
+          return new Response(JSON.stringify({ error: "Missing fw_version or fs_version" }), {
+            status: 400,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        await env.OTA_BUCKET.put("manifest.json", JSON.stringify(body, null, 2), {
+          httpMetadata: { contentType: "application/json" }
+        });
+        return new Response(JSON.stringify({ ok: true, updated: "manifest.json" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+        });
+      }
+
+      return new Response(JSON.stringify({ error: "Method not allowed" }), {
+        status: 405,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
+    if (url.pathname.startsWith("/ota/bin/")) {
+      const filename = url.pathname.slice("/ota/bin/".length);
+      if (!isSafeOtaFilename(filename)) {
+        return new Response(JSON.stringify({ error: "Invalid OTA filename" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (!env.OTA_BUCKET) {
+        return new Response(JSON.stringify({ error: "OTA_BUCKET R2 is not bound" }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+
+      if (request.method === "GET") {
+        if (!verifyBearer(request, env.OTA_AUTH_KEY || env.GATEWAY_AUTH_KEY)) {
+          return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        const obj = await env.OTA_BUCKET.get(`bin/${filename}`);
+        if (!obj) {
+          return new Response(JSON.stringify({ error: "ota_binary_not_found" }), {
+            status: 404,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        return new Response(obj.body, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "Content-Length": String(obj.size),
+            "Cache-Control": "no-store",
+            "Access-Control-Allow-Origin": "*"
+          }
+        });
+      }
+
+      if (request.method === "PUT") {
+        if (!verifyBearer(request, env.OTA_ADMIN_KEY || env.OTA_AUTH_KEY || env.GATEWAY_AUTH_KEY)) {
+          return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        await env.OTA_BUCKET.put(`bin/${filename}`, request.body, {
+          httpMetadata: { contentType: "application/octet-stream" }
+        });
+        return new Response(JSON.stringify({ ok: true, key: `bin/${filename}` }), {
+          status: 200,
+          headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }
+        });
+      }
+
+      return new Response(JSON.stringify({ error: "Method not allowed" }), {
+        status: 405,
+        headers: { "Content-Type": "application/json" }
       });
     }
 
@@ -286,6 +435,7 @@ export default {
         status: "online",
         service: "MotoMap Zalo Emergency Gateway",
         kv_storage: env.PHONE_KV ? "connected" : "not_bound",
+        ota_r2_storage: env.OTA_BUCKET ? "connected" : "not_bound",
         bot_configured: Boolean(botToken),
         bot_info: botInfo,
         webhook_info: webhookInfo,

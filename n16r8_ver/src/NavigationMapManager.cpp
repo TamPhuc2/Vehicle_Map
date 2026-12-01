@@ -252,6 +252,13 @@ void NavigationMapManager::requestCacheInvalidation() {
     _clearCacheRequested.store(true, std::memory_order_release);
 }
 
+void NavigationMapManager::forceRedraw() {
+    _dirty = true;
+    _showingMap = false;
+    _fallbackSequence = 0;
+    _gpsLostNoticeShown = false;
+}
+
 bool NavigationMapManager::deleteOfflineTiles() {
     FsLock fsLock(pdMS_TO_TICKS(2000));
     if (!fsLock.locked()) return false;
@@ -340,7 +347,7 @@ void NavigationMapManager::onNavigation(const NavigationData& data) {
     _navigation = data;
     _active = data.state != NavigationState::Stop && data.state != NavigationState::Arrived;
 
-    if (data.gpsValid) {
+    if (data.gpsValid || data.usingAssistedOrigin) {
         _gpsLostSinceMs = 0;
         if (_gpsLostNoticeShown) {
             _gpsLostNoticeShown = false;
@@ -406,7 +413,7 @@ void NavigationMapManager::loop(bool internetConnected) {
         return;
     }
 
-    if (!_navigation.gpsValid) {
+    if (!_navigation.gpsValid && !_navigation.usingAssistedOrigin) {
         if (_gpsLostSinceMs != 0 &&
             millis() - _gpsLostSinceMs >= kGpsLostNoticeDelayMs) {
             showGpsLostOverlay();
@@ -689,12 +696,20 @@ void NavigationMapManager::drawNavigationOverlay() {
     _frameSprite.fillRect(0, bottomY, DisplayConfig::kWidth, 20, 0x0841);
     _frameSprite.drawFastHLine(0, bottomY, DisplayConfig::kWidth, 0x2104);
     _frameSprite.setTextSize(1);
-    _frameSprite.setTextColor(TFT_LIGHTGREY, 0x0841);
-    _frameSprite.setCursor(8, bottomY + 6);
-    _frameSprite.printf("%s | ETA %u min | %d km/h",
-                        compactDistance(_navigation.remainingDistanceM).c_str(),
-                        _navigation.etaSeconds / 60,
-                        static_cast<int>(_navigation.speedKmh + 0.5F));
+    if (_navigation.usingAssistedOrigin && !_navigation.gpsValid) {
+        _frameSprite.setTextColor(0xFD20, 0x0841);
+        _frameSprite.setCursor(8, bottomY + 6);
+        _frameSprite.printf("CHO GPS (%u sat) | %s",
+                            _navigation.satellites,
+                            compactDistance(_navigation.remainingDistanceM).c_str());
+    } else {
+        _frameSprite.setTextColor(TFT_LIGHTGREY, 0x0841);
+        _frameSprite.setCursor(8, bottomY + 6);
+        _frameSprite.printf("%s | ETA %u min | %d km/h",
+                            compactDistance(_navigation.remainingDistanceM).c_str(),
+                            _navigation.etaSeconds / 60,
+                            static_cast<int>(_navigation.speedKmh + 0.5F));
+    }
 
     const char* zoomLabel = (_mapZoom >= 17) ? "Z17 Gan" : (_mapZoom == 16) ? "Z16 Vua" : "Z15 Xa";
     const int16_t badgeW = 54;

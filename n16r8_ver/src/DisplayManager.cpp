@@ -385,6 +385,7 @@ void DisplayManager::showSosCountdown(int secondsLeft, bool cancelled) {
     // (FreeSansBold / DejaVu56) instead of pixelated GLCD bitmap scaling.
     // ─────────────────────────────────────────────────────────────────────────
     const DeviceMode prevMode = _mode.load(std::memory_order_acquire);
+    _showingQr.store(false, std::memory_order_release);
 
     if (cancelled) {
         _display.fillScreen(0x0240); // Deep emerald-black
@@ -463,6 +464,59 @@ void DisplayManager::showSosCountdown(int secondsLeft, bool cancelled) {
     _display.setFont(nullptr);
 }
 
+void DisplayManager::showSosSent(const String& statusDetail) {
+    const DeviceMode prevMode = _mode.load(std::memory_order_acquire);
+    _showingQr.store(false, std::memory_order_release);
+
+    constexpr uint16_t kBgFallback = 0x4000;
+    constexpr uint16_t kAccentRed = 0xF800;
+    constexpr uint16_t kAmber = 0xFD20;
+
+    const bool hasBg = drawJpegFile("/ui/sos_background.jpg", false);
+    _mode.store(prevMode, std::memory_order_release);
+
+    if (!hasBg) {
+        _display.fillScreen(kBgFallback);
+        _display.drawRoundRect(6, 6, kWidth - 12, kHeight - 12, 12, kAccentRed);
+        _display.drawRoundRect(7, 7, kWidth - 14, kHeight - 14, 11, kAccentRed);
+    }
+
+    _display.setTextSize(1);
+    _display.setFont(&fonts::FreeSansBold18pt7b);
+    _display.setTextColor(TFT_YELLOW);
+    const String title = "SOS DA GUI";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(title)) / 2), 28);
+    _display.print(title);
+
+    _display.setFont(&fonts::FreeSansBold12pt7b);
+    _display.setTextColor(TFT_WHITE);
+    const String subtitle = "Da gui canh bao Zalo";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(subtitle)) / 2), 86);
+    _display.print(subtitle);
+
+    _display.fillRoundRect(16, 126, kWidth - 32, 42, 6, 0x2000);
+    _display.drawRoundRect(16, 126, kWidth - 32, 42, 6, kAccentRed);
+    String safeStatus = tftSafeText(statusDetail.length() ? statusDetail : "Sending SOS...");
+    _display.setFont(&fonts::FreeSansBold9pt7b);
+    _display.setTextColor(TFT_LIGHTGREY);
+    const int32_t maxStatusW = kWidth - 48;
+    if (_display.textWidth(safeStatus) > maxStatusW) {
+        while (safeStatus.length() > 3 && _display.textWidth(safeStatus + "...") > maxStatusW) {
+            safeStatus.remove(safeStatus.length() - 1);
+        }
+        safeStatus += "...";
+    }
+    _display.setCursor(max<int32_t>(18, (kWidth - _display.textWidth(safeStatus)) / 2), 140);
+    _display.print(safeStatus);
+
+    _display.setTextColor(kAmber);
+    const String exitHint = "Giu nut 5s de thoat";
+    _display.setCursor(max<int32_t>(0, (kWidth - _display.textWidth(exitHint)) / 2), 196);
+    _display.print(exitHint);
+
+    _display.setFont(nullptr);
+}
+
 void DisplayManager::showMediaPlaceholder() {
     _mode = DeviceMode::Media;
     _showingQr = false;
@@ -498,18 +552,49 @@ bool DisplayManager::drawJpeg(const uint8_t* data, size_t length) {
 }
 
 bool DisplayManager::drawJpegFile(const String& path, bool setMediaMode) {
-    FsLock fsLock(pdMS_TO_TICKS(1000));
-    if (!fsLock.locked() || !LittleFS.exists(path)) {
-        return false;
+    constexpr size_t kMaxJpegFileBytes = 512U * 1024U;
+    uint8_t* buffer = nullptr;
+    size_t fileSize = 0;
+
+    {
+        FsLock fsLock(pdMS_TO_TICKS(1000));
+        if (!fsLock.locked() || !LittleFS.exists(path)) {
+            return false;
+        }
+        File file = LittleFS.open(path, FILE_READ);
+        if (!file) {
+            return false;
+        }
+        fileSize = file.size();
+        if (fileSize < 4 || fileSize > kMaxJpegFileBytes) {
+            file.close();
+            return false;
+        }
+        buffer = static_cast<uint8_t*>(ps_malloc(fileSize));
+        if (buffer == nullptr) {
+            buffer = static_cast<uint8_t*>(malloc(fileSize));
+        }
+        if (buffer == nullptr) {
+            file.close();
+            return false;
+        }
+        const size_t bytesRead = file.read(buffer, fileSize);
+        file.close();
+        if (bytesRead != fileSize || buffer[0] != 0xFF || buffer[1] != 0xD8) {
+            free(buffer);
+            return false;
+        }
     }
+
     if (setMediaMode) {
         _mode = DeviceMode::Media;
         _showingQr = false;
     }
     TJpgDec.setJpgScale(1);
     _display.startWrite();
-    const bool ok = (TJpgDec.drawFsJpg(0, 0, path, LittleFS) == JDR_OK);
+    const bool ok = (TJpgDec.drawJpg(0, 0, buffer, fileSize) == JDR_OK);
     _display.endWrite();
+    free(buffer);
     return ok;
 }
 

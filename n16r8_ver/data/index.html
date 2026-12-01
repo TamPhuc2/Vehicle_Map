@@ -155,9 +155,14 @@
         </div>
         <div id="map" class="map"></div>
         <div class="map-actions">
+          <button id="use-phone-origin" class="button button-secondary" type="button">Lấy GPS điện thoại</button>
+          <button id="pick-origin-mode" class="button button-secondary" type="button">Chấm điểm xuất phát</button>
+          <button id="clear-origin" class="button button-ghost" type="button">Xóa xuất phát</button>
           <button id="center-gps" class="button button-secondary" type="button">Xem GPS của ESP</button>
           <button id="clear-destination" class="button button-ghost" type="button">Xóa ghim</button>
         </div>
+        <p id="origin-detail" class="muted">Điểm xuất phát: Tự động theo GPS NEO-6M.</p>
+        <p id="origin-message" class="message" role="status"></p>
         <p id="destination-detail" class="destination-detail">Chưa có điểm đến.</p>
       </section>
 
@@ -496,6 +501,38 @@
           </div>
 
           <p id="ota-message" class="message" role="status"></p>
+        </div>
+
+        <hr style="border:none; border-top:1px solid rgba(255,255,255,0.1); margin:18px 0;">
+
+        <div class="stack-form">
+          <h3 style="margin:0 0 6px 0; font-size:1rem;">Cập nhật OTA từ Internet (Cloudflare R2)</h3>
+          <p class="muted form-note">Thiết bị tự tải trực tiếp từ Cloudflare Worker + R2 qua HTTPS và kiểm tra SHA-256 trước khi ghi Flash.</p>
+
+          <label for="cloud-ota-url">Cloud Manifest URL</label>
+          <input id="cloud-ota-url" type="url" placeholder="https://motomap-zalo-gateway.xxx.workers.dev/ota/manifest"
+                 autocapitalize="none" autocorrect="off" spellcheck="false">
+
+          <label for="cloud-ota-key">Cloud OTA Bearer Key (tùy chọn)</label>
+          <input id="cloud-ota-key" type="password" placeholder="Để trống nếu giữ nguyên hoặc dùng chung Gateway Key"
+                 autocapitalize="none" autocorrect="off" spellcheck="false">
+
+          <label class="toggle-row" style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+            <input id="cloud-ota-auto" type="checkbox">
+            <span>Tự kiểm tra bản mới định kỳ (mỗi 30 phút khi rảnh & có Wi-Fi)</span>
+          </label>
+
+          <p id="cloud-ota-versions" class="muted" style="margin:8px 0;">Phiên bản hiện tại: Đang đọc...</p>
+
+          <div class="button-row">
+            <button id="cloud-ota-save-btn" class="button button-secondary" type="button">Lưu cấu hình Cloud</button>
+            <button id="cloud-ota-check-btn" class="button button-secondary" type="button">Kiểm tra bản mới</button>
+            <button id="cloud-ota-install-fw-btn" class="button button-primary" type="button" disabled>Cài Firmware từ Cloud</button>
+            <button id="cloud-ota-install-fs-btn" class="button button-secondary" type="button" disabled>Cài LittleFS từ Cloud</button>
+          </div>
+
+          <progress id="cloud-ota-progress" class="upload-progress hidden" value="0" max="100"></progress>
+          <p id="cloud-ota-message" class="message" role="status"></p>
         </div>
       </section>
 

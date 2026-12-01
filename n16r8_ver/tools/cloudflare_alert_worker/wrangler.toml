@@ -6,6 +6,8 @@ compatibility_date = "2024-10-01"
 #   npx wrangler secret put ZALO_BOT_TOKEN
 #   npx wrangler secret put GATEWAY_AUTH_KEY
 #   npx wrangler secret put ZALO_DEFAULT_CHAT_ID (tuy chon)
+#   npx wrangler secret put OTA_AUTH_KEY (tuy chon, mac dinh dung chung GATEWAY_AUTH_KEY)
+#   npx wrangler secret put OTA_ADMIN_KEY (tuy chon cho upload binary)
 
 # Binding Cloudflare KV Storage luu tru anh xa So Dien Thoai -> Chat ID
 [[kv_namespaces]]

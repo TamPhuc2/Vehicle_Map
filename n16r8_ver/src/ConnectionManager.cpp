@@ -19,6 +19,7 @@
 #include "ModeController.h"
 #include "RouteManager.h"
 #include "AlertManager.h"
+#include "CloudOtaManager.h"
 #include "ImuManager.h"
 #include "SettingsStore.h"
 #include "SyncGuards.h"
@@ -224,6 +225,9 @@ void ConnectionManager::webTaskLoop() {
         _server.handleClient();
         ArduinoOTA.handle();
         updateNetwork();
+        if (_cloudOta != nullptr) {
+            _cloudOta->loop(internetConnected());
+        }
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 }
@@ -534,6 +538,11 @@ void ConnectionManager::configureRoutes() {
     _server.on("/api/blackbox", HTTP_GET, [this]() { handleBlackboxApi(); });
     _server.on("/api/blackbox", HTTP_DELETE, [this]() { handleBlackboxDelete(); });
     _server.on("/api/ota/info", HTTP_GET, [this]() { handleOtaInfo(); });
+    _server.on("/api/ota/cloud/config", HTTP_GET, [this]() { handleCloudOtaConfigGet(); });
+    _server.on("/api/ota/cloud/config", HTTP_POST, [this]() { handleCloudOtaConfigPost(); });
+    _server.on("/api/ota/cloud/status", HTTP_GET, [this]() { handleCloudOtaStatus(); });
+    _server.on("/api/ota/cloud/check", HTTP_POST, [this]() { handleCloudOtaCheck(); });
+    _server.on("/api/ota/cloud/install", HTTP_POST, [this]() { handleCloudOtaInstall(); });
     _server.on(
         "/api/ota/update",
         HTTP_POST,
@@ -714,6 +723,7 @@ void ConnectionManager::handleStatus() {
         jsonNavigation["eta_seconds"] = navigation.etaSeconds;
         jsonNavigation["road_name"] = navigation.roadName;
         jsonNavigation["status"] = navigation.statusMessage;
+        jsonNavigation["using_assisted_origin"] = navigation.usingAssistedOrigin;
     }
     if (_media != nullptr) {
         const MediaManager::MediaStats mStats = _media->statsSnapshot();
@@ -790,6 +800,17 @@ void ConnectionManager::handleDestination() {
     destination.active = document["start"] | true;
     destination.valid = destination.latitude >= -90.0 && destination.latitude <= 90.0 &&
                         destination.longitude >= -180.0 && destination.longitude <= 180.0;
+    if (!document["origin_lat"].isNull() && !document["origin_lon"].isNull()) {
+        const double originLat = document["origin_lat"] | 1000.0;
+        const double originLon = document["origin_lon"] | 1000.0;
+        if (originLat >= -90.0 && originLat <= 90.0 &&
+            originLon >= -180.0 && originLon <= 180.0 &&
+            (fabs(originLat) > 0.0001 || fabs(originLon) > 0.0001)) {
+            destination.hasOrigin = true;
+            destination.originLat = originLat;
+            destination.originLon = originLon;
+        }
+    }
     if (_route == nullptr || !_route->setDestination(destination, &error)) {
         sendError(error.length() ? error : "destination_failed", 400);
         return;
@@ -797,9 +818,18 @@ void ConnectionManager::handleDestination() {
     if (!internetConnected() && _settings != nullptr && _settings->hasWifi()) {
         scheduleStationSwitch(5000);
     }
-    sendJson(internetConnected()
-        ? "{\"ok\":true,\"navigation\":\"waiting_gps\"}"
-        : "{\"ok\":true,\"navigation\":\"waiting_hotspot\",\"switching_to_hotspot_in_ms\":5000}");
+    JsonDocument resp;
+    resp["ok"] = true;
+    resp["has_origin"] = destination.hasOrigin;
+    if (internetConnected()) {
+        resp["navigation"] = destination.hasOrigin ? "calculating_with_origin" : "waiting_gps";
+    } else {
+        resp["navigation"] = "waiting_hotspot";
+        resp["switching_to_hotspot_in_ms"] = 5000;
+    }
+    String respBody;
+    serializeJson(resp, respBody);
+    sendJson(respBody);
 }
 
 void ConnectionManager::handleNavigationStop() {
@@ -1292,6 +1322,8 @@ void ConnectionManager::handleImuApi() {
     doc["fall_detected"] = data.fallDetected;
     doc["fall_duration_ms"] = data.fallDurationMs;
     doc["fall_detection_enabled"] = _imu->isFallDetectionEnabled();
+    doc["fall_pending"] = _imu->isFallPending();
+    doc["fall_sent"] = _imu->isFallAlertConfirmed();
 
     String body;
     serializeJson(doc, body);
@@ -1373,6 +1405,8 @@ void ConnectionManager::handleOtaInfo() {
     doc["littlefs_total"] = fsTotal;
     doc["littlefs_used"] = fsUsed;
     doc["sntp_synced"] = (std::time(nullptr) >= 1700000000);
+    doc["fw_version"] = MOTOMAP_FW_VERSION;
+    doc["fs_version"] = MOTOMAP_FS_VERSION;
 
     String response;
     serializeJson(doc, response);
@@ -1459,4 +1493,130 @@ void ConnectionManager::handleOtaUploadProgress() {
         remountFsIfNeeded();
         Serial.println("[OTA] Update was aborted.");
     }
+}
+
+void ConnectionManager::setCloudOtaManager(CloudOtaManager* cloudOta) {
+    _cloudOta = cloudOta;
+}
+
+void ConnectionManager::handleCloudOtaConfigGet() {
+    CloudOtaConfig cfg;
+    if (_settings != nullptr) {
+        _settings->loadCloudOtaConfig(cfg);
+    }
+    JsonDocument doc;
+    doc["manifest_url"] = cfg.manifestUrl;
+    doc["auto_check"] = cfg.autoCheck;
+    String maskedKey = "";
+    if (cfg.authKey.length() > 4) {
+        maskedKey = "****" + cfg.authKey.substring(cfg.authKey.length() - 4);
+    } else if (!cfg.authKey.isEmpty()) {
+        maskedKey = "****";
+    }
+    doc["auth_key"] = maskedKey;
+    String body;
+    serializeJson(doc, body);
+    sendJson(body);
+}
+
+void ConnectionManager::handleCloudOtaConfigPost() {
+    JsonDocument doc;
+    String error;
+    if (!parseBody(_server, doc, error)) {
+        sendError(error, 400);
+        return;
+    }
+    if (_settings == nullptr) {
+        sendError("settings_store_null", 500);
+        return;
+    }
+    CloudOtaConfig cfg;
+    _settings->loadCloudOtaConfig(cfg);
+    if (!doc["manifest_url"].isNull()) {
+        cfg.manifestUrl = String(doc["manifest_url"] | "");
+        cfg.manifestUrl.trim();
+    }
+    if (!doc["auto_check"].isNull()) {
+        cfg.autoCheck = doc["auto_check"] | false;
+    }
+    if (!doc["auth_key"].isNull()) {
+        String key = String(doc["auth_key"] | "");
+        key.trim();
+        if (!key.startsWith("****") && !key.isEmpty()) {
+            cfg.authKey = key;
+        }
+    }
+    if (_settings->saveCloudOtaConfig(cfg)) {
+        sendJson("{\"ok\":true,\"saved\":true}");
+    } else {
+        sendError("failed_to_save_cloud_ota_config", 500);
+    }
+}
+
+void ConnectionManager::handleCloudOtaStatus() {
+    if (_cloudOta == nullptr) {
+        sendError("cloud_ota_unavailable", 503);
+        return;
+    }
+    const CloudOtaStatus snap = _cloudOta->statusSnapshot();
+    String unsafeReason;
+    const bool safe = _cloudOta->isSafeToInstall(&unsafeReason);
+    JsonDocument doc;
+    doc["ok"] = true;
+    doc["state"] = cloudOtaStateName(snap.state);
+    doc["busy"] = _cloudOta->isBusy();
+    doc["progress"] = snap.progress;
+    doc["current_fw"] = snap.currentFwVersion;
+    doc["current_fs"] = snap.currentFsVersion;
+    doc["remote_fw"] = snap.remoteFwVersion;
+    doc["remote_fs"] = snap.remoteFsVersion;
+    doc["remote_fw_size"] = snap.remoteFwSize;
+    doc["remote_fs_size"] = snap.remoteFsSize;
+    doc["remote_notes"] = snap.remoteNotes;
+    doc["fw_update_available"] = snap.fwUpdateAvailable;
+    doc["fs_update_available"] = snap.fsUpdateAvailable;
+    doc["last_status"] = snap.lastStatus;
+    doc["last_error"] = snap.lastError;
+    doc["safe_to_install"] = safe;
+    doc["unsafe_reason"] = safe ? "" : unsafeReason;
+    String body;
+    serializeJson(doc, body);
+    sendJson(body);
+}
+
+void ConnectionManager::handleCloudOtaCheck() {
+    if (_cloudOta == nullptr) {
+        sendError("cloud_ota_unavailable", 503);
+        return;
+    }
+    if (!_cloudOta->requestCheck()) {
+        sendError("cloud_ota_busy", 409);
+        return;
+    }
+    sendJson("{\"ok\":true,\"queued\":true}");
+}
+
+void ConnectionManager::handleCloudOtaInstall() {
+    if (_cloudOta == nullptr) {
+        sendError("cloud_ota_unavailable", 503);
+        return;
+    }
+    JsonDocument doc;
+    String target = "firmware";
+    if (_server.hasArg("plain") && _server.arg("plain").length() > 0) {
+        if (deserializeJson(doc, _server.arg("plain")) == DeserializationError::Ok) {
+            target = String(doc["target"] | "firmware");
+        }
+    }
+    const bool isFs = (target == "filesystem" || target == "littlefs");
+    String unsafeReason;
+    if (!_cloudOta->isSafeToInstall(&unsafeReason)) {
+        sendError(unsafeReason.length() ? unsafeReason : "unsafe_to_install", 409);
+        return;
+    }
+    if (!_cloudOta->requestInstall(isFs)) {
+        sendError("cloud_ota_busy", 409);
+        return;
+    }
+    sendJson("{\"ok\":true,\"queued\":true}");
 }

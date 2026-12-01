@@ -55,6 +55,9 @@ public:
     // Raised when fall is newly confirmed — main loop should start SOS countdown
     bool isFallPending() const;
 
+    // Raised after 30s countdown expires and SOS alert is dispatched — holds SOS sent screen
+    bool isFallAlertConfirmed() const;
+
     // Called by main loop after the 30s countdown expires: saves blackbox + sends Zalo alert
     void confirmFallAlert();
 
@@ -81,6 +84,7 @@ private:
     std::atomic<bool> _fallDetectionEnabled{true};
     std::atomic<bool> _fallAlertActive{false};
     std::atomic<bool> _fallPending{false};      // set when fall confirmed, cleared after countdown
+    std::atomic<bool> _fallConfirmedSent{false}; // set after 30s countdown expires and alert is sent
     std::atomic<uint8_t> _detectedAddr{0};
     std::atomic<uint8_t> _detectedWhoAmI{0};
     std::atomic<uint32_t> _i2cErrorCount{0};

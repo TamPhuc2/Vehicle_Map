@@ -34,7 +34,12 @@ npx wrangler secret put GATEWAY_AUTH_KEY
 npx wrangler secret put ZALO_DEFAULT_CHAT_ID
 ```
 
-### Bước 4: Triển khai (Deploy)
+### Bước 4: Tạo R2 Bucket cho Cloud OTA (tùy chọn nhưng khuyên dùng)
+```bash
+npx wrangler r2 bucket create motomap-ota
+```
+
+### Bước 5: Triển khai (Deploy)
 ```bash
 npx wrangler deploy
 ```
@@ -42,3 +47,10 @@ Sau khi deploy thành công, bạn sẽ nhận được một đường link URL
 `https://motomap-zalo-gateway.<subdomain>.workers.dev`
 
 Nhập URL này và `GATEWAY_AUTH_KEY` vào trang cài đặt của MotoMap trên ESP32.
+
+## 3. Publish bản cập nhật OTA lên Cloudflare R2
+Chạy từ thư mục `n16r8_ver/`:
+```powershell
+.\tools\publish_ota.ps1 -Version "2.1.1" -WorkerUrl "https://motomap-zalo-gateway.<subdomain>.workers.dev" -AuthKey "<GATEWAY_AUTH_KEY>" -IncludeFs -Notes "Mo ta ban cap nhat"
+```
+Sau đó trên Web Portal của ESP32 (mục **Cài đặt → Developer Mode → Cập nhật OTA từ Internet**), điền URL `https://motomap-zalo-gateway.<subdomain>.workers.dev/ota/manifest` và bấm **Kiểm tra bản mới** → **Cài Firmware từ Cloud**.

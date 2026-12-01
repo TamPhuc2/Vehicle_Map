@@ -16,6 +16,7 @@ class RouteManager;
 class SettingsStore;
 class NavigationMapManager;
 class AlertManager;
+class CloudOtaManager;
 class ImuManager;
 
 class ConnectionManager {
@@ -33,6 +34,7 @@ public:
 
     void begin();
     void loop();
+    void setCloudOtaManager(CloudOtaManager* cloudOta);
     bool internetConnected() const;
     String webAddress() const;
 
@@ -56,6 +58,7 @@ private:
     NavigationMapManager* _mapManager;
     AlertManager* _alertManager;
     ImuManager* _imu;
+    CloudOtaManager* _cloudOta = nullptr;
     NetworkState _networkState = NetworkState::Connecting;
     String _stationSsid;
     String _stationPassword;
@@ -127,6 +130,11 @@ private:
     void handleOtaInfo();
     void handleOtaUpdateDone();
     void handleOtaUploadProgress();
+    void handleCloudOtaConfigGet();
+    void handleCloudOtaConfigPost();
+    void handleCloudOtaStatus();
+    void handleCloudOtaCheck();
+    void handleCloudOtaInstall();
 
     void sendJson(const String& body, int status = 200);
     void sendError(const String& error, int status);

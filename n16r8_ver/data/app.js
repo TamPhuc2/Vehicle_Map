@@ -24,6 +24,8 @@
     coordinateInput: $("coordinate-input"), vehicleSelect: $("vehicle-select"), searchMessage: $("search-message"),
     searchResults: $("search-results"), locationQuality: $("location-quality"), destinationDetail: $("destination-detail"), mapStyle: $("map-style"), mapStatus: $("map-status"),
     centerGps: $("center-gps"), clearDestination: $("clear-destination"), gpsStatus: $("gps-status"),
+    usePhoneOrigin: $("use-phone-origin"), pickOriginMode: $("pick-origin-mode"), clearOrigin: $("clear-origin"),
+    originDetail: $("origin-detail"), originMessage: $("origin-message"),
     routeState: $("route-state"), instructionDistance: $("instruction-distance"), instructionRoad: $("instruction-road"),
     routeDetail: $("route-detail"), startNavigation: $("start-navigation"), stopNavigation: $("stop-navigation"),
     rerouteNavigation: $("reroute-navigation"), navigationMessage: $("navigation-message"),
@@ -65,6 +67,9 @@
   const state = {
     destination: null,
     destinationMarker: null,
+    origin: null,
+    originMarker: null,
+    pickOriginMode: false,
     currentMarker: null,
     gps: null,
     routeState: "IDLE",
@@ -187,9 +192,17 @@
     }
 
     map.on("click", (event) => {
+      if (state.pickOriginMode) {
+        setOrigin(event.latlng.lat, event.latlng.lng, "Điểm xuất phát trên bản đồ");
+        state.pickOriginMode = false;
+        if (els.pickOriginMode) els.pickOriginMode.textContent = "Chấm điểm xuất phát";
+        setMessage(els.originMessage, "Đã đặt điểm xuất phát hỗ trợ NEO-6M.", "success");
+        return;
+      }
       setDestination(event.latlng.lat, event.latlng.lng, "Điểm ghim thủ công", true);
       setMessage(els.searchMessage, "Đã đặt điểm đến trên bản đồ.", "success");
     });
+    if (state.origin) renderOriginMarker();
     if (state.destination) renderDestinationMarker();
     if (state.gps?.valid) updateGpsMarker(state.gps);
     window.requestAnimationFrame(() => map.invalidateSize());
@@ -268,6 +281,64 @@
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body)
     });
+  }
+
+  function renderOriginMarker() {
+    if (!mapReady() || !state.origin) return;
+    if (state.originMarker) map.removeLayer(state.originMarker);
+    state.originMarker = window.L.circleMarker([state.origin.lat, state.origin.lon], {
+      radius: 8, color: "#16a34a", fillColor: "#22c55e", fillOpacity: 0.9, weight: 2
+    }).addTo(map).bindTooltip("Điểm xuất phát (hỗ trợ NEO-6M)");
+  }
+
+  function updateOriginUi() {
+    if (!els.originDetail) return;
+    if (!state.origin) {
+      els.originDetail.textContent = "Điểm xuất phát: Tự động theo GPS NEO-6M.";
+      return;
+    }
+    els.originDetail.textContent = `Xuất phát hỗ trợ: ${state.origin.label} · ${state.origin.lat.toFixed(6)}, ${state.origin.lon.toFixed(6)}`;
+  }
+
+  function setOrigin(lat, lon, label) {
+    if (!validCoordinate(lat, lon)) return;
+    state.origin = { lat, lon, label: label || "GPS điện thoại" };
+    renderOriginMarker();
+    if (mapReady()) map.setView([lat, lon], Math.max(map.getZoom(), 16));
+    updateOriginUi();
+  }
+
+  function clearOrigin() {
+    if (state.originMarker && mapReady()) map.removeLayer(state.originMarker);
+    state.originMarker = null;
+    state.origin = null;
+    state.pickOriginMode = false;
+    if (els.pickOriginMode) els.pickOriginMode.textContent = "Chấm điểm xuất phát";
+    updateOriginUi();
+    if (els.originMessage) setMessage(els.originMessage, "");
+  }
+
+  function requestPhoneOrigin(silent = false) {
+    if (!navigator.geolocation || !window.isSecureContext) {
+      if (!silent && els.originMessage) {
+        setMessage(els.originMessage, "Trình duyệt chặn GPS tự động trên HTTP. Hãy bấm 'Chấm điểm xuất phát' để chọn vị trí trên bản đồ.", "warning");
+      }
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setOrigin(pos.coords.latitude, pos.coords.longitude, "GPS điện thoại");
+        if (els.originMessage) {
+          setMessage(els.originMessage, "Đã lấy GPS điện thoại làm điểm xuất phát hỗ trợ NEO-6M.", "success");
+        }
+      },
+      (err) => {
+        if (!silent && els.originMessage) {
+          setMessage(els.originMessage, `Không lấy được GPS điện thoại (${err.message}). Hãy bấm 'Chấm điểm xuất phát'.`, "warning");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+    );
   }
 
   function renderDestinationMarker() {
@@ -790,6 +861,22 @@
     updateDestination();
   });
 
+  if (els.usePhoneOrigin) {
+    els.usePhoneOrigin.addEventListener("click", () => requestPhoneOrigin(false));
+  }
+  if (els.pickOriginMode) {
+    els.pickOriginMode.addEventListener("click", () => {
+      state.pickOriginMode = !state.pickOriginMode;
+      els.pickOriginMode.textContent = state.pickOriginMode ? "Đang chọn (chạm bản đồ)…" : "Chấm điểm xuất phát";
+      if (els.originMessage) {
+        setMessage(els.originMessage, state.pickOriginMode ? "Chạm vào bản đồ để đặt điểm xuất phát." : "");
+      }
+    });
+  }
+  if (els.clearOrigin) {
+    els.clearOrigin.addEventListener("click", clearOrigin);
+  }
+
   els.centerGps.addEventListener("click", () => {
     if (!state.gps?.valid) {
       setMessage(els.navigationMessage, "ESP32 chưa có GPS fix.", "error");
@@ -865,17 +952,27 @@
     setMessage(els.navigationMessage, "Đang lưu hotspot và điểm đến…");
     try {
       await saveWifiIfNeeded();
-      const result = await postJson("/api/destination", {
+      const destPayload = {
         lat: state.destination.lat,
         lon: state.destination.lon,
         label: state.destination.label,
         vehicle: els.vehicleSelect.value,
         start: true
-      });
+      };
+      if (state.origin && validCoordinate(state.origin.lat, state.origin.lon)) {
+        destPayload.origin_lat = state.origin.lat;
+        destPayload.origin_lon = state.origin.lon;
+      }
+      const result = await postJson("/api/destination", destPayload);
       const switching = Number(result?.switching_to_hotspot_in_ms || 0) > 0;
-      setMessage(els.navigationMessage, switching
-        ? "Đã lưu. ESP32 sẽ chuyển sang hotspot sau 5 giây. Nếu dùng GPS điện thoại, hãy giữ Safari mở."
-        : "Đã bắt đầu. Nếu dùng GPS điện thoại, hãy giữ Safari mở và cấp quyền Vị trí.", "success");
+      const usedOrigin = Boolean(result?.has_origin);
+      if (switching) {
+        setMessage(els.navigationMessage, "Đã lưu. ESP32 sẽ chuyển sang hotspot sau 5 giây để tính lộ trình.", "success");
+      } else if (usedOrigin) {
+        setMessage(els.navigationMessage, "Đã bắt đầu với điểm xuất phát hỗ trợ; thiết bị sẽ chuyển sang GPS NEO-6M ngay khi có fix.", "success");
+      } else {
+        setMessage(els.navigationMessage, "Đã bắt đầu. Đang chờ tín hiệu GPS NEO-6M.", "success");
+      }
     } catch (error) {
       setMessage(els.navigationMessage, error.message, "error");
       els.startNavigation.disabled = false;
@@ -1542,8 +1639,8 @@
       setMessage(els.offlineMapMessage, "Hãy chọn điểm đến trước.", "warning");
       return;
     }
-    const originLat = state.gps?.valid ? state.gps.lat : (map ? map.getCenter().lat : state.destination.lat);
-    const originLon = state.gps?.valid ? state.gps.lon : (map ? map.getCenter().lng : state.destination.lon);
+    const originLat = state.gps?.valid ? state.gps.lat : (state.origin ? state.origin.lat : (map ? map.getCenter().lat : state.destination.lat));
+    const originLon = state.gps?.valid ? state.gps.lon : (state.origin ? state.origin.lon : (map ? map.getCenter().lng : state.destination.lon));
     const destLat = state.destination.lat;
     const destLon = state.destination.lon;
 
@@ -1770,7 +1867,7 @@
         if (els.imuTemp) els.imuTemp.textContent = Number(data.temperature || 0).toFixed(1);
 
         if (els.fallAlertBanner) {
-          if (data.fall_detected) {
+          if (data.fall_detected || data.fall_pending || data.fall_sent) {
             els.fallAlertBanner.classList.remove("hidden");
             if (els.fallReason) els.fallReason.textContent = `(Roll: ${roll.toFixed(0)}°, Pitch: ${pitch.toFixed(0)}°)`;
           } else {
@@ -1895,6 +1992,8 @@
     if (els.otaCard) {
       if (enabled) {
         els.otaCard.classList.remove("hidden");
+        loadCloudOtaConfig();
+        loadCloudOtaStatus();
       } else {
         els.otaCard.classList.add("hidden");
       }
@@ -2071,6 +2170,154 @@
   if (otaEls.uploadBtn) {
     otaEls.uploadBtn.addEventListener("click", handleOtaUpload);
   }
+
+  /* ==================== CLOUD OTA CONTROLS (CLOUDFLARE R2) ==================== */
+  const cloudOtaEls = {
+    url: $("cloud-ota-url"),
+    key: $("cloud-ota-key"),
+    autoCheck: $("cloud-ota-auto"),
+    versions: $("cloud-ota-versions"),
+    saveBtn: $("cloud-ota-save-btn"),
+    checkBtn: $("cloud-ota-check-btn"),
+    installFwBtn: $("cloud-ota-install-fw-btn"),
+    installFsBtn: $("cloud-ota-install-fs-btn"),
+    progress: $("cloud-ota-progress"),
+    message: $("cloud-ota-message")
+  };
+  let cloudOtaPollTimer = null;
+  let cloudOtaLastState = "IDLE";
+  let cloudOtaLastPct = 0;
+
+  async function loadCloudOtaConfig() {
+    if (!cloudOtaEls.url) return;
+    try {
+      const cfg = await api("/api/ota/cloud/config");
+      if (document.activeElement !== cloudOtaEls.url) {
+        cloudOtaEls.url.value = cfg.manifest_url || "";
+      }
+      if (cloudOtaEls.key && document.activeElement !== cloudOtaEls.key) {
+        cloudOtaEls.key.value = cfg.auth_key || "";
+      }
+      if (cloudOtaEls.autoCheck) {
+        cloudOtaEls.autoCheck.checked = Boolean(cfg.auto_check);
+      }
+    } catch (_) {}
+  }
+
+  async function saveCloudOtaConfig() {
+    if (!cloudOtaEls.url) return;
+    const payload = {
+      manifest_url: cloudOtaEls.url.value.trim(),
+      auto_check: Boolean(cloudOtaEls.autoCheck?.checked)
+    };
+    const keyVal = cloudOtaEls.key ? cloudOtaEls.key.value.trim() : "";
+    if (keyVal && !keyVal.startsWith("****")) {
+      payload.auth_key = keyVal;
+    }
+    try {
+      await postJson("/api/ota/cloud/config", payload);
+      setMessage(cloudOtaEls.message, "Đã lưu cấu hình Cloud OTA vào ESP32.", "success");
+    } catch (err) {
+      setMessage(cloudOtaEls.message, `Không lưu được cấu hình Cloud OTA: ${err.message}`, "error");
+    }
+  }
+
+  function stopCloudOtaPoll() {
+    if (cloudOtaPollTimer) {
+      clearInterval(cloudOtaPollTimer);
+      cloudOtaPollTimer = null;
+    }
+  }
+
+  function startCloudOtaPoll() {
+    if (cloudOtaPollTimer) return;
+    cloudOtaPollTimer = setInterval(loadCloudOtaStatus, 1500);
+  }
+
+  async function loadCloudOtaStatus() {
+    if (!cloudOtaEls.versions) return;
+    try {
+      const st = await api("/api/ota/cloud/status");
+      cloudOtaLastState = st.state || "IDLE";
+      cloudOtaLastPct = Number(st.progress || 0);
+
+      const curFw = st.current_fw || "—";
+      const curFs = st.current_fs || "—";
+      const remFw = st.remote_fw || "—";
+      const remFs = st.remote_fs || "—";
+      const notes = st.remote_notes ? ` · ${st.remote_notes}` : "";
+      cloudOtaEls.versions.textContent = `Hiện tại: FW ${curFw} / FS ${curFs} | Cloud: FW ${remFw} / FS ${remFs}${notes}`;
+
+      const busy = Boolean(st.busy) || st.state === "CHECKING" || st.state === "DOWNLOADING" || st.state === "VERIFYING";
+      const safe = Boolean(st.safe_to_install);
+
+      if (cloudOtaEls.checkBtn) cloudOtaEls.checkBtn.disabled = busy;
+      if (cloudOtaEls.installFwBtn) cloudOtaEls.installFwBtn.disabled = busy || !safe || !st.remote_fw;
+      if (cloudOtaEls.installFsBtn) cloudOtaEls.installFsBtn.disabled = busy || !safe || !st.remote_fs;
+
+      if (cloudOtaEls.progress) {
+        if (st.state === "DOWNLOADING" || st.state === "VERIFYING" || st.state === "SUCCESS") {
+          cloudOtaEls.progress.classList.remove("hidden");
+          cloudOtaEls.progress.value = cloudOtaLastPct;
+        } else {
+          cloudOtaEls.progress.classList.add("hidden");
+        }
+      }
+
+      if (st.state === "ERROR" && st.last_error) {
+        setMessage(cloudOtaEls.message, `Lỗi Cloud OTA: ${st.last_status || st.last_error}`, "error");
+        stopCloudOtaPoll();
+      } else if (st.state === "SUCCESS") {
+        setMessage(cloudOtaEls.message, "Nạp Cloud OTA thành công! ESP32 đang khởi động lại...", "success");
+        stopCloudOtaPoll();
+        startOtaRebootCountdown(12);
+      } else if (busy) {
+        setMessage(cloudOtaEls.message, `${st.last_status || st.state} (${cloudOtaLastPct}%)`);
+        startCloudOtaPoll();
+      } else {
+        if (st.last_status && st.last_status !== "Idle") {
+          setMessage(cloudOtaEls.message, st.last_status, st.fw_update_available || st.fs_update_available ? "success" : "");
+        }
+        stopCloudOtaPoll();
+      }
+    } catch (_) {
+      if (cloudOtaLastState === "DOWNLOADING" && cloudOtaLastPct >= 85) {
+        stopCloudOtaPoll();
+        setMessage(cloudOtaEls.message, "ESP32 đang khởi động lại sau khi cập nhật Cloud OTA...", "success");
+        startOtaRebootCountdown(12);
+      }
+    }
+  }
+
+  async function triggerCloudOtaCheck() {
+    try {
+      await saveCloudOtaConfig();
+      await postJson("/api/ota/cloud/check", {});
+      setMessage(cloudOtaEls.message, "Đang kiểm tra manifest trên Cloud...");
+      startCloudOtaPoll();
+    } catch (err) {
+      setMessage(cloudOtaEls.message, `Không thể kiểm tra Cloud OTA: ${err.message}`, "error");
+    }
+  }
+
+  async function triggerCloudOtaInstall(target) {
+    const label = target === "filesystem" ? "LittleFS" : "Firmware";
+    if (!confirm(`Tải và nạp ${label} từ Cloudflare R2 qua Internet? Thiết bị sẽ tự khởi động lại.`)) {
+      return;
+    }
+    try {
+      await postJson("/api/ota/cloud/install", { target });
+      setMessage(cloudOtaEls.message, `Đang bắt đầu tải ${label} từ Cloud...`);
+      startCloudOtaPoll();
+    } catch (err) {
+      setMessage(cloudOtaEls.message, `Không thể bắt đầu Cloud OTA: ${err.message}`, "error");
+    }
+  }
+
+  if (cloudOtaEls.saveBtn) cloudOtaEls.saveBtn.addEventListener("click", saveCloudOtaConfig);
+  if (cloudOtaEls.checkBtn) cloudOtaEls.checkBtn.addEventListener("click", triggerCloudOtaCheck);
+  if (cloudOtaEls.installFwBtn) cloudOtaEls.installFwBtn.addEventListener("click", () => triggerCloudOtaInstall("firmware"));
+  if (cloudOtaEls.installFsBtn) cloudOtaEls.installFsBtn.addEventListener("click", () => triggerCloudOtaInstall("filesystem"));
 
   /* ==================== CRASH BLACKBOX CHARTS ==================== */
   function drawBlackboxCanvas(canvas, samples, seriesList, options) {
@@ -2317,6 +2564,7 @@
     });
   }
 
+  requestPhoneOrigin(true);
   window.setInterval(refreshStatus, 2000);
   window.setInterval(() => {
     if (state.devMode && els.viewSettings && els.viewSettings.classList.contains("active")) {

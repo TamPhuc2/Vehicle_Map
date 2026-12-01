@@ -72,12 +72,14 @@ private:
         double destLon = 0.0;
         uint32_t generation = 0;
         bool isReroute = false;
+        bool fromAssistedOrigin = false;
     };
 
     struct PendingRouteResult {
         bool ready = false;
         bool ok = false;
         bool isReroute = false;
+        bool fromAssistedOrigin = false;
         uint32_t generation = 0;
         float distanceM = 0.0F;
         float durationS = 0.0F;
@@ -123,6 +125,7 @@ private:
     uint32_t _generation = 1;
     uint8_t _offRouteFixes = 0;
     bool _hasRoute = false;
+    bool _routeFromAssistedOrigin = false;
     bool _rerouteRequested = false;
     bool _fetchInFlight = false;
     PendingControl _pendingControl = PendingControl::None;
@@ -152,5 +155,6 @@ private:
     void updateForPosition(const GpsSnapshot& position, bool internetConnected);
     void emitNavigation(NavigationState navigationState,
                         const String& status,
-                        const GpsSnapshot* position = nullptr);
+                        const GpsSnapshot* position = nullptr,
+                        bool usingAssistedOrigin = false);
 };

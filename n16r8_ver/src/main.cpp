@@ -4,6 +4,7 @@
 
 #include "AlertManager.h"
 #include "ButtonManager.h"
+#include "CloudOtaManager.h"
 #include "ConnectionManager.h"
 #include "DebugLog.h"
 #include "DisplayManager.h"
@@ -28,6 +29,7 @@ ImuManager imuManager(&alertManager, &gpsManager);
 MediaManager mediaManager(&displayManager);
 ModeController modeController(&displayManager);
 RouteManager routeManager(&gpsManager, &settingsStore);
+CloudOtaManager cloudOtaManager(&settingsStore, &routeManager, &imuManager, &gpsManager);
 #if defined(MOTOMAP_NAV_MAP)
 NavigationMapManager navigationMapManager(&displayManager, &routeManager);
 #endif
@@ -50,13 +52,30 @@ ConnectionManager connectionManager(
 namespace {
 bool s_mediaDismissedByUser = false;
 
-// ── SOS Countdown State (Core 1 / loop()) ────────────────────────────────────
-// When ImuManager sets isFallPending(), main loop starts a 30s countdown.
-// User holds button 3s to cancel; after 30s alert is confirmed and sent via Zalo.
-static bool s_sosActive = false;
+// ── SOS Countdown & Display Arbitration State (Core 1 / loop()) ──────────────
+// Core 1 is the single owner of the SPI2 LCD. SOS takes strict priority over
+// navigation, media, and non-OTA UI actions so the map never overwrites SOS.
+enum class SosUiState : uint8_t {
+    Inactive = 0,
+    Countdown,
+    CancelledBanner,
+    AlertSent,
+};
+
+static SosUiState s_sosState = SosUiState::Inactive;
 static uint32_t s_sosTriggerMs = 0;
-constexpr uint32_t kSosCountdownMs = 30000; // 30 seconds before Zalo alert fires
-constexpr uint32_t kSosCancelHoldMs = 3000; // 3 seconds hold to cancel
+static uint32_t s_sosBannerUntilMs = 0;
+static int s_lastSosSeconds = -1;
+static String s_lastSosStatusText;
+static bool s_sosExitHoldArmed = true;
+constexpr uint32_t kSosCountdownMs = 30000;      // 30 seconds before Zalo alert fires
+constexpr uint32_t kSosCancelHoldMs = 3000;      // 3 seconds hold to cancel countdown
+constexpr uint32_t kSosExitHoldMs = 5000;        // 5 seconds hold to exit locked SOS screen
+constexpr uint32_t kSosCancelledBannerMs = 2000; // Non-blocking green confirmation duration
+
+bool isSosUiOwningDisplay() {
+    return s_sosState != SosUiState::Inactive;
+}
 // ─────────────────────────────────────────────────────────────────────────────
 
 bool isNavigationActiveState(RouteState routeState) {
@@ -87,6 +106,9 @@ void processPendingUiActions() {
     const bool navActive = isNavigationActiveState(routeState);
     UiAction action{};
     while (UiActionQueue::poll(action)) {
+        if (!OtaGuard::isActive() && isSosUiOwningDisplay()) {
+            continue;
+        }
         if (action.type == UiActionType::ShowIdle) {
             if (navActive) {
                 continue;
@@ -129,6 +151,12 @@ void processPendingUiActions() {
 
 void onNavigationUpdate(const NavigationData& data) {
 #if defined(MOTOMAP_NAV_MAP)
+    if (isSosUiOwningDisplay()) {
+        if (data.state == NavigationState::Stop || data.state == NavigationState::Arrived) {
+            navigationMapManager.onNavigation(data);
+        }
+        return;
+    }
     if (data.state == NavigationState::Stop || data.state == NavigationState::Arrived) {
         navigationMapManager.onNavigation(data);
         const String detail = (data.state == NavigationState::Arrived)
@@ -142,6 +170,7 @@ void onNavigationUpdate(const NavigationData& data) {
     const RouteState rs = routeManager.state();
     const bool shouldFocusDisplay = (data.state == NavigationState::Start) ||
                                     data.gpsValid ||
+                                    data.usingAssistedOrigin ||
                                     (rs == RouteState::Navigating) ||
                                     (rs == RouteState::OffRoute);
     modeController.onNavigation(data, false, shouldFocusDisplay);
@@ -193,12 +222,19 @@ void setup() {
 #endif
     modeController.begin();
     routeManager.begin(onNavigationUpdate);
-
+    cloudOtaManager.begin();
+    connectionManager.setCloudOtaManager(&cloudOtaManager);
     connectionManager.begin();
 
     if (!isNavigationActiveState(routeManager.state()) && mediaManager.hasSavedImage()) {
-        mediaManager.showSavedImage();
-        modeController.onMedia(false);
+        if (mediaManager.showSavedImage()) {
+            modeController.onMedia(false);
+        } else {
+            Serial.println("[MEDIA] Saved image decode failed — falling back to Idle.");
+            modeController.onIdle(connectionManager.internetConnected()
+                ? connectionManager.webAddress()
+                : String("Chua ket noi Wi-Fi"));
+        }
     }
 
     confirmOtaBootValid();
@@ -207,15 +243,125 @@ void setup() {
 
 void loop() {
     esp_task_wdt_reset();
-    processPendingUiActions();
-
     buttonManager.loop();
     gpsManager.loop();
 
     if (OtaGuard::isActive()) {
+        processPendingUiActions();
         delay(10);
         return;
     }
+
+    auto restoreNormalDisplay = [&](bool internetOk) {
+        s_lastSosSeconds = -1;
+        if (isNavigationActiveState(routeManager.state())) {
+            const NavigationData navData = routeManager.currentNavigation();
+            modeController.onNavigation(navData, false, true);
+#if defined(MOTOMAP_NAV_MAP)
+            navigationMapManager.onNavigation(navData);
+            navigationMapManager.forceRedraw();
+#endif
+        } else if (internetOk) {
+            modeController.onIdle(connectionManager.webAddress());
+        } else {
+            modeController.onIdle("Chua ket noi Wi-Fi");
+        }
+    };
+
+    // ── Display Arbitration Priority: OTA > SOS > Navigation > Idle/Media ──
+    if (s_sosState == SosUiState::Inactive && imuManager.isFallPending()) {
+        s_sosState = SosUiState::Countdown;
+        s_sosTriggerMs = millis();
+        s_lastSosSeconds = -1;
+        Serial.println("[SOS] Fall pending — locking LCD for 30s countdown.");
+    }
+
+    if (s_sosState != SosUiState::Inactive) {
+        processPendingUiActions(); // Drain non-OTA actions without drawing
+
+        switch (s_sosState) {
+            case SosUiState::Countdown: {
+                if (!imuManager.isFallPending()) {
+                    Serial.println("[SOS] Fall alert cleared remotely — cancelling countdown.");
+                    s_sosState = SosUiState::Inactive;
+                    restoreNormalDisplay(connectionManager.internetConnected());
+                    break;
+                }
+
+                const uint32_t elapsed = millis() - s_sosTriggerMs;
+                const int secondsLeft = (elapsed >= kSosCountdownMs)
+                    ? 0
+                    : static_cast<int>((kSosCountdownMs - elapsed + 999U) / 1000U);
+
+                if (secondsLeft != s_lastSosSeconds) {
+                    s_lastSosSeconds = secondsLeft;
+                    displayManager.showSosCountdown(secondsLeft);
+                }
+
+                if (buttonManager.isHeldFor(kSosCancelHoldMs)) {
+                    Serial.println("[SOS] User held button — CANCELLED!");
+                    imuManager.clearFallAlert();
+                    displayManager.showSosCountdown(0, true);
+                    s_sosState = SosUiState::CancelledBanner;
+                    s_sosBannerUntilMs = millis() + kSosCancelledBannerMs;
+                } else if (elapsed >= kSosCountdownMs) {
+                    Serial.println("[SOS] Countdown expired — confirming fall alert and stopping navigation!");
+                    imuManager.confirmFallAlert();
+                    routeManager.stop();
+                    s_sosState = SosUiState::AlertSent;
+                    s_sosExitHoldArmed = !buttonManager.isDown();
+                    s_lastSosStatusText = alertManager.lastStatus();
+                    displayManager.showSosSent(s_lastSosStatusText);
+                }
+                break;
+            }
+
+            case SosUiState::CancelledBanner: {
+                if (static_cast<int32_t>(millis() - s_sosBannerUntilMs) >= 0) {
+                    s_sosState = SosUiState::Inactive;
+                    restoreNormalDisplay(connectionManager.internetConnected());
+                }
+                break;
+            }
+
+            case SosUiState::AlertSent: {
+                if (!imuManager.isFallAlertConfirmed()) {
+                    Serial.println("[SOS] Alert cleared remotely — leaving SOS screen.");
+                    s_sosState = SosUiState::Inactive;
+                    restoreNormalDisplay(connectionManager.internetConnected());
+                    break;
+                }
+
+                if (!buttonManager.isDown()) {
+                    s_sosExitHoldArmed = true;
+                }
+                if (s_sosExitHoldArmed && buttonManager.isHeldFor(kSosExitHoldMs)) {
+                    Serial.println("[SOS] User held button 5s — exiting SOS sent screen.");
+                    imuManager.clearFallAlert();
+                    s_sosState = SosUiState::Inactive;
+                    restoreNormalDisplay(connectionManager.internetConnected());
+                    break;
+                }
+
+                const String currentStatus = alertManager.lastStatus();
+                if (currentStatus != s_lastSosStatusText) {
+                    s_lastSosStatusText = currentStatus;
+                    displayManager.showSosSent(s_lastSosStatusText);
+                }
+                break;
+            }
+
+            case SosUiState::Inactive:
+            default:
+                break;
+        }
+
+        delay(2);
+        return; // Block route/map/media rendering while SOS owns the display
+    }
+    // ─────────────────────────────────────────────────────────────────────────
+
+    processPendingUiActions();
 
     const bool internetOk = connectionManager.internetConnected();
     routeManager.loop(internetOk);
@@ -225,74 +371,6 @@ void loop() {
 
     const RouteState routeState = routeManager.state();
     const bool navigationActive = isNavigationActiveState(routeState);
-
-    // ── SOS Countdown: triggered when ImuManager confirms a fall ─────────────
-    // Fall is detected on Core 0 (ImuTask). isFallPending() is an atomic flag.
-    // The 30s countdown runs here on Core 1 to keep the UI responsive.
-    static int s_lastSosSeconds = -1;
-    if (imuManager.isFallPending() && !s_sosActive) {
-        s_sosActive = true;
-        s_sosTriggerMs = millis();
-        s_lastSosSeconds = -1;
-        Serial.println("[SOS] Fall pending — starting 30s countdown.");
-    }
-
-    if (s_sosActive) {
-        auto restoreNormalDisplay = [&]() {
-            s_lastSosSeconds = -1;
-            if (navigationActive) {
-                const NavigationData navData = routeManager.currentNavigation();
-                modeController.onNavigation(navData, false, true);
-#if defined(MOTOMAP_NAV_MAP)
-                navigationMapManager.onNavigation(navData);
-#endif
-            } else if (internetOk) {
-                modeController.onIdle(connectionManager.webAddress());
-            } else {
-                modeController.onIdle("Chua ket noi Wi-Fi");
-            }
-        };
-
-        // Check if alert was cleared remotely via Web UI (/api/imu/clear-alert)
-        if (!imuManager.isFallPending()) {
-            Serial.println("[SOS] Fall alert cleared remotely — cancelling countdown.");
-            s_sosActive = false;
-            restoreNormalDisplay();
-            delay(2);
-            return;
-        }
-
-        const uint32_t elapsed = millis() - s_sosTriggerMs;
-        const int secondsLeft = max<int>(0, static_cast<int>((kSosCountdownMs - elapsed) / 1000));
-
-        // Redraw SOS screen only when the countdown second changes (prevents SPI flicker)
-        if (secondsLeft != s_lastSosSeconds) {
-            s_lastSosSeconds = secondsLeft;
-            displayManager.showSosCountdown(secondsLeft);
-        }
-
-        // Check if user holds button for 3s to cancel
-        if (buttonManager.isHeldFor(kSosCancelHoldMs)) {
-            Serial.println("[SOS] User held button — CANCELLED!");
-            imuManager.clearFallAlert();
-            s_sosActive = false;
-            displayManager.showSosCountdown(0, true); // Show green "DA HUY" message
-            delay(2000);                               // Keep green screen for 2s
-            restoreNormalDisplay();
-        } else if (elapsed >= kSosCountdownMs) {
-            // Countdown expired — confirm alert (saves blackbox + sends Zalo)
-            Serial.println("[SOS] Countdown expired — confirming fall alert!");
-            imuManager.confirmFallAlert();
-            s_sosActive = false;
-            displayManager.showStatus("SOS DA GUI", "Da gui canh bao qua Zalo", TFT_RED);
-            delay(2000);
-            restoreNormalDisplay();
-        }
-
-        delay(2);
-        return; // Skip all normal processing during SOS countdown
-    }
-    // ─────────────────────────────────────────────────────────────────────────
 
     if (buttonManager.wasPressed()) {
         Serial.printf("[BUTTON] Clicked! Mode: %s, hasTestImage: %s, hasSavedImage: %s\n",

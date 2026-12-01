@@ -36,6 +36,9 @@ constexpr char kAlertEnabled[] = "alrt_en";
 constexpr char kAlertGateway[] = "alrt_url";
 constexpr char kAlertAuthKey[] = "alrt_key";
 constexpr char kAlertChatIds[] = "alrt_chats";
+constexpr char kOtaUrl[] = "ota_url";
+constexpr char kOtaKey[] = "ota_key";
+constexpr char kOtaAuto[] = "ota_auto";
 }
 
 bool SettingsStore::begin() {
@@ -169,6 +172,34 @@ bool SettingsStore::saveAlertConfig(const AlertConfig& config) {
     preferences.putString(kAlertGateway, config.gatewayUrl);
     preferences.putString(kAlertAuthKey, config.authKey);
     preferences.putString(kAlertChatIds, config.chatIds);
+    preferences.end();
+    return ok;
+}
+
+bool SettingsStore::loadCloudOtaConfig(CloudOtaConfig& config) const {
+    NvsLock lock(_mutex);
+    if (!lock.locked()) return false;
+    Preferences preferences;
+    if (!preferences.begin(kNamespace, true)) {
+        return false;
+    }
+    config.manifestUrl = preferences.getString(kOtaUrl, "");
+    config.authKey = preferences.getString(kOtaKey, "");
+    config.autoCheck = preferences.getBool(kOtaAuto, false);
+    preferences.end();
+    return true;
+}
+
+bool SettingsStore::saveCloudOtaConfig(const CloudOtaConfig& config) {
+    NvsLock lock(_mutex);
+    if (!lock.locked()) return false;
+    Preferences preferences;
+    if (!preferences.begin(kNamespace, false)) {
+        return false;
+    }
+    preferences.putString(kOtaUrl, config.manifestUrl);
+    preferences.putString(kOtaKey, config.authKey);
+    const bool ok = preferences.putBool(kOtaAuto, config.autoCheck);
     preferences.end();
     return ok;
 }

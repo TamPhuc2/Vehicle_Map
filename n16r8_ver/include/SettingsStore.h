@@ -21,6 +21,9 @@ public:
     bool loadAlertConfig(AlertConfig& config) const;
     bool saveAlertConfig(const AlertConfig& config);
 
+    bool loadCloudOtaConfig(CloudOtaConfig& config) const;
+    bool saveCloudOtaConfig(const CloudOtaConfig& config);
+
 private:
     mutable SemaphoreHandle_t _mutex = nullptr;
 };
