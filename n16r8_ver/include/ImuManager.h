@@ -27,17 +27,6 @@ struct ImuData {
     uint32_t fallDurationMs = 0;
 };
 
-// One sample stored in the crash blackbox ring buffer (PSRAM)
-struct BlackboxSample {
-    float roll;
-    float pitch;
-    float absAccel;    // magnitude of acceleration in m/s²
-    float speedKmh;
-    double lat;
-    double lon;
-    uint32_t timestampMs;
-};
-
 class ImuManager {
 public:
     explicit ImuManager(AlertManager* alertManager = nullptr, GpsManager* gps = nullptr);
@@ -58,7 +47,7 @@ public:
     // Raised after 30s countdown expires and SOS alert is dispatched — holds SOS sent screen
     bool isFallAlertConfirmed() const;
 
-    // Called by main loop after the 30s countdown expires: saves blackbox + sends Zalo alert
+    // Called by main loop after the 30s countdown expires: sends Zalo alert
     void confirmFallAlert();
 
     // Called by main loop when user holds button to cancel SOS countdown
@@ -103,16 +92,6 @@ private:
     NavMath::FallDetectorFsm _fallFsm{kFallAngleDeg, kClearAngleDeg, kFallHoldMs, kClearHoldMs};
     uint32_t _lastSampleUs = 0;
     bool _alertDispatched = false;
-
-    // ── Crash Blackbox Ring Buffer (PSRAM) ────────────────────────────────────
-    static constexpr size_t kBlackboxSize = 1500;  // 30s × 50Hz, ~48KB in PSRAM
-    BlackboxSample* _blackboxBuffer = nullptr;
-    size_t _blackboxHead = 0;
-    bool _blackboxFull = false;
-
-    void pushBlackboxSample(const ImuData& data, float speedKmh, double lat, double lon);
-    void saveBlackboxToFile();
-    // ─────────────────────────────────────────────────────────────────────────
 
     static void taskTrampoline(void* param);
     void runTask();

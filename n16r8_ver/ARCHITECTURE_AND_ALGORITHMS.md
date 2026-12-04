@@ -25,23 +25,24 @@ ESP32-S3 có 2 nhân vật lý. Dự án tách biệt rõ tác vụ **UI/Realtim
 
 ### Phân bổ Core
 - **Core 1 (`loopTask` — Arduino loop)**:
-  - Đọc GPS UART (`gpsManager.loop()`), đọc nút nhấn (`buttonManager.loop()`).
+  - Độc quyền bus `SPI2` LCD, đọc GPS UART (`gpsManager.loop()`), đọc nút nhấn (`buttonManager.loop()`).
   - Xử lý giao diện TFT (`DisplayManager`, `ModeController`, `NavigationMapManager::loop()`, `MediaManager::loop()`).
-  - Quản lý đếm ngược **SOS 30 giây** trên màn hình khi có cảnh báo té ngã.
+  - Điều phối hiển thị theo **Display Arbitration FSM** (`OTA > SOS > Navigation > Idle/Media`): khi có té ngã, khóa màn hình đếm ngược **SOS 30 giây** và màn hình `SOS DA GUI`, chặn hoàn toàn bản đồ/media vẽ đè.
   - Nhận yêu cầu cập nhật UI từ Core 0 thông qua hàng đợi `UiActionQueue`.
-- **Core 0 (Background FreeRTOS Tasks)**:
-  - `ImuTask` (Priority 3, Stack 6144 B): Đọc MPU-6050 ở 50 Hz, chạy bộ lọc bù, máy trạng thái té ngã và ghi Ring Buffer hộp đen.
-  - `RouteTask` (Priority 2, Stack 8192 B): Gọi API OSRM qua HTTP, giải mã polyline, tính toán dẫn đường.
-  - `MapDownloadTask` (`NavigationMapManager`): Tải PNG map tile từ server vào ping-pong buffer trong PSRAM.
+- **Core 0 (6 Background FreeRTOS Tasks)**:
+  - `ImuTask` (Priority 3, Stack 6144 B): Đọc MPU-6050 ở 50 Hz, chạy bộ lọc bù và máy trạng thái phát hiện té ngã.
   - `AlertWorker` (Priority 3, Stack 8192 B): Gửi cảnh báo tai nạn qua HTTPS tới Cloudflare Worker / Zalo Relay.
-  - `WebOtaTask`: Chạy WebServer (`_server`), Captive Portal DNS, mDNS và ArduinoOTA.
+  - `WebOtaTask` (Priority 2, Stack 8192 B): Chạy WebServer (`_server`), Captive Portal DNS, mDNS, ArduinoOTA và gọi `CloudOtaManager::loop()`.
+  - `RouteTask` (Priority 1, Stack 8192 B): Gọi API OSRM qua HTTP vào buffer PSRAM, giải mã polyline, hỗ trợ Assisted Origin và tính toán dẫn đường.
+  - `map_tile` (`NavigationMapManager`, Priority 1, Stack 8192 B): Tải PNG map tile từ server vào ping-pong buffer trong PSRAM.
+  - `CloudOtaTask` (`CloudOtaManager`, Priority 1, Stack 10240 B): Kiểm tra `manifest.json`, tải stream Firmware/LittleFS qua HTTPS (GitHub Releases / Cloudflare R2), đối chiếu **SHA-256** trước khi ghi Flash.
 
 ### Cơ chế Đồng bộ & Bảo vệ Tài nguyên ([`include/SyncGuards.h`](include/SyncGuards.h))
-1. **`FsLock` (RAII Recursive Mutex)**: Khóa mọi thao tác đọc/ghi trên `LittleFS` giữa Core 0 và Core 1 (lưu tile bản đồ, đọc giao diện web, lưu file hộp đen `/blackbox/last_crash.json`, phát media).
+1. **`FsLock` (RAII Recursive Mutex)**: Khóa mọi thao tác đọc/ghi trên `LittleFS` giữa Core 0 và Core 1 (lưu tile bản đồ, đọc giao diện web, phát media).
 2. **`NetTlsGate` (RAII Mutex, timeout 15s)**: Tuần tự hóa các kết nối HTTPS/TLS nặng trên Core 0 để tránh hết Internal SRAM (OOM) khi nhiều task cùng mở socket TLS.
 3. **`OtaGuard` (`std::atomic<bool>`)**: Tạm dừng toàn bộ thao tác ghi Flash và tải nền khi đang cập nhật OTA.
 4. **`UiActionQueue` (FreeRTOS Queue)**: Hàng đợi POD cho phép các task trên Core 0 gửi lệnh vẽ UI (`ShowIdle`, `EnterMediaMode`, `ShowSavedImage`, `ShowStatus`, `DrawStreamFrame`) về Core 1 xử lý an toàn trên bus SPI2.
-5. **Watchdog Timer (`esp_task_wdt`)**: Timeout 10 giây (panic on hang) giám sát cả Core 1 `loopTask` và các task nền.
+5. **Watchdog Timer (`esp_task_wdt`)**: Timeout 10 giây (panic on hang) giám sát cả Core 1 `loopTask`, `ImuTask` và `WebOtaTask`.
 
 ---
 
@@ -51,17 +52,16 @@ Cấu hình trong [`partitions_16mb.csv`](partitions_16mb.csv):
 
 | Phân vùng | Offset | Kích thước | Mục đích |
 | :--- | :--- | :--- | :--- |
-| `nvs` | `0x9000` | 20 KB | Lưu cấu hình Wi-Fi, điểm đến, Alert Gateway, LED |
+| `nvs` | `0x9000` | 20 KB | Lưu cấu hình Wi-Fi, điểm đến, Alert Gateway, Cloud OTA |
 | `otadata` | `0xe000` | 8 KB | Trạng thái boot OTA (`app0` / `app1`) và rollback |
 | `app0` (`ota_0`) | `0x10000` | 4.5 MB | Firmware chính (slot A) |
 | `app1` (`ota_1`) | `0x490000` | 4.5 MB | Firmware OTA (slot B) |
-| `spiffs` (LittleFS) | `0x910000` | ~6.68 MB | Giao diện Web (`data/`), ảnh nền, tile bản đồ offline, `/blackbox/last_crash.json` |
+| `spiffs` (LittleFS) | `0x910000` | ~6.69 MB | Giao diện Web (`data/`), ảnh nền, tile bản đồ offline, `/saved_image.jpg`, `/animation/` |
 | `coredump` | `0xFC0000` | 256 KB | Lưu core dump khi crash |
 
 **Sử dụng 8 MB PSRAM (`ps_malloc` / `heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`):**
 - `_mapSprite` (400×400 px, 16-bit) và `_frameSprite` (320×240 px, 16-bit): Double buffering chống nhấp nháy màn hình khi xoay bản đồ.
-- `_psramTileCache`: Cache tối đa **24 map tiles** (~3.0 MB) + 2 ping-pong download buffers (`128 KB` mỗi buffer).
-- `_blackboxBuffer`: Ring Buffer hộp đen **1.500 mẫu** (~48 KB).
+- `_psramTileCache`: Cache tối đa **24 map tiles** (~3.0 MB) + 2 ping-pong download buffers (`128 KB` mỗi buffer) + `_flashTileBuffer` (`128 KB`), tổng cố định **~3.85 MB**.
 
 ---
 
@@ -97,40 +97,24 @@ Nguồn: [`include/NavMath.h`](include/NavMath.h), [`src/NavMath.cpp`](src/NavMa
     3. `FallConfirmed`: Xe được xác nhận đã ngã. Chỉ tự trở về `Upright` nếu xe được dựng thẳng ($< 40^\circ$ cả 2 trục) liên tục 2 giây.
     4. `Dismissed`: Khi người dùng chủ động hủy cảnh báo, FSM giữ ở trạng thái này (không báo lại liên tục khi xe vẫn đang nằm nghiêng) cho đến khi xe được dựng thẳng lại $< 40^\circ$ trong 2 giây.
 
-- **Luồng Đếm ngược SOS 30 giây & Hủy bằng nút nhấn**:
-  1. Khi `imuManager.isFallPending()` bật lên `true`, `loop()` trên Core 1 chuyển sang chế độ SOS (`s_sosActive = true`), vẽ màn hình cảnh báo nền đỏ `showSosCountdown(secondsLeft)` (chỉ vẽ lại mỗi khi số giây thay đổi để không nhấp nháy màn hình).
-  2. Màn hình hiển thị câu hỏi `"Ban co dang bi tai nan?"`, số đếm ngược **30 → 0**, thanh tiến trình và hướng dẫn `"Giu nut 3 giay de HUY"`.
-  3. **Hủy cảnh báo**: Nếu người dùng nhấn giữ nút `GPIO 14` liên tục $\ge 3000\text{ ms}$ (`buttonManager.isHeldFor(3000)`), hoặc bấm xóa từ Web UI: gọi `imuManager.clearFallAlert()`, hiện màn hình xanh `"DA HUY!"` trong 2 giây rồi khôi phục lại màn hình bản đồ/màn hình chờ.
-  4. **Xác nhận gửi SOS**: Nếu hết 30 giây mà không hủy, gọi `imuManager.confirmFallAlert()` để:
-     - Đóng băng và lưu Hộp đen ra Flash (`/blackbox/last_crash.json`).
-     - Đưa `AlertEvent` vào hàng đợi của `AlertWorker` để gửi thông báo kèm tọa độ GPS qua **Zalo** (thông qua Cloudflare Alert Worker / Vercel Zalo Relay bằng HTTPS).
+- **Luồng Đếm ngược SOS 30 giây & Khóa màn hình SOS (Display Arbitration FSM)**:
+  1. Khi `imuManager.isFallPending()` bật lên `true`, `loop()` trên Core 1 chuyển `s_sosState` sang `Countdown` (chạy **trước** `routeManager.loop()` và `navigationMapManager.loop()`), chiếm trọn quyền vẽ LCD để bản đồ không vẽ đè luân phiên.
+  2. Màn hình `showSosCountdown(secondsLeft)` hiển thị `"BAN BI TAI NAN?"`, số đếm ngược **30 → 0**, thanh tiến trình và hướng dẫn `"Giu nut 3s de HUY"`.
+  3. **Hủy cảnh báo**: Nếu người dùng nhấn giữ nút `GPIO 14` liên tục $\ge 3000\text{ ms}$ (`buttonManager.isHeldFor(3000)`), hoặc bấm xóa từ Web UI: gọi `imuManager.clearFallAlert()`, hiện màn hình xanh `"DA HUY"` (`CancelledBanner`, non-blocking 2 giây) rồi khôi phục lại màn hình bản đồ/màn hình chờ.
+  4. **Xác nhận gửi SOS**: Nếu hết 30 giây mà không hủy, gọi `imuManager.confirmFallAlert()` để đẩy `AlertEvent` vào hàng đợi của `AlertWorker` (gửi cảnh báo kèm tọa độ GPS qua **Zalo** thông qua Cloudflare Worker / Vercel Relay), đồng thời gọi `routeManager.stop()` để dừng dẫn đường và giữ màn hình khóa `showSosSent()` (`"SOS DA GUI"`) liên tục cho tới khi giữ nút `GPIO 14` 5 giây hoặc xóa từ Web Portal.
 
 ---
 
-### 4.3. Hộp đen Tai nạn (Crash Blackbox Ring Buffer trong PSRAM) & Biểu đồ Dev Mode
-Nguồn: [`include/ImuManager.h`](include/ImuManager.h), [`src/ImuManager.cpp`](src/ImuManager.cpp), [`src/ConnectionManager.cpp`](src/ConnectionManager.cpp), [`data/app.js`](data/app.js)
-
-- **Ring Buffer cố định trong PSRAM**:
-  - Cấp phát tĩnh một lần lúc khởi động: `1500` phần tử `BlackboxSample` (`~48 KB` trong PSRAM).
-  - Ở tần số `50 Hz`, 1.500 mẫu tương ứng đúng **30 giây dữ liệu gần nhất** trước thời điểm tai nạn.
-  - Mỗi mẫu lưu: `roll`, `pitch`, `absAccel` ($|\vec{a}| = \sqrt{a_x^2 + a_y^2 + a_z^2}$), `speedKmh`, `lat`, `lon`, `timestampMs`.
-  - Ghi vòng tròn $O(1)$ không cấp phát động (`_blackboxHead = (_blackboxHead + 1) % 1500`).
-- **Đóng băng & Lưu trữ**:
-  - Ngay khi hết 30s đếm ngược (`confirmFallAlert()`), hàm `saveBlackboxToFile()` lấy `FsLock`, duyệt từ mẫu cũ nhất đến mới nhất theo thứ tự thời gian thực và ghi thành JSON vào `/blackbox/last_crash.json` trên LittleFS.
-- **Hiển thị trên Web (Chế độ Nhà phát triển)**:
-  - `GET /api/blackbox` stream trực tiếp file JSON từ LittleFS bằng `_server.streamFile(...)` để không chiếm RAM.
-  - `DELETE /api/blackbox` xóa dữ liệu hộp đen.
-  - Giao diện Web (`data/app.js`) dùng HTML5 `<canvas>` thuần (hoạt động hoàn toàn offline không cần Internet) vẽ 3 biểu đồ chuỗi thời gian: **Góc nghiêng (Roll/Pitch)**, **Gia tốc va chạm ($|a|$)** và **Tốc độ (km/h)** kèm các giá trị cực đại.
-
----
-
-### 4.4. Định vị GPS & Dẫn đường Từng bước (Turn-by-Turn Navigation)
-Nguồn: [`src/GpsManager.cpp`](src/GpsManager.cpp), [`src/RouteManager.cpp`](src/RouteManager.cpp), [`src/NavMath.cpp`](src/NavMath.cpp)
+### 4.3. Định vị GPS, Assisted Origin & Dẫn đường Từng bước (Turn-by-Turn Navigation)
+Nguồn: [`src/GpsManager.cpp`](src/GpsManager.cpp), [`src/RouteManager.cpp`](src/RouteManager.cpp), [`src/NavMath.cpp`](src/NavMath.cpp)
 
 - **Xử lý GPS (`GpsManager`)**:
   - Đọc luồng NMEA từ UART theo batch 64 bytes/lần, giải mã bằng `TinyGPSPlus`.
   - Một bản tin GPS chỉ được coi là hợp lệ (`valid = true`) khi: có vị trí hợp lệ, tuổi dữ liệu `ageMs <= 3000 ms`, và số vệ tinh `satellites >= 4`.
   - Toàn bộ dữ liệu được đóng gói qua `GpsSnapshot` bảo vệ bởi mutex để các task Core 0 đọc an toàn.
+- **Điểm xuất phát hỗ trợ từ điện thoại (Assisted Origin)**:
+  - `POST /api/destination` nhận thêm tùy chọn `origin_lat`, `origin_lon` từ Web Portal (lấy qua Geolocation hoặc chấm trên bản đồ Leaflet).
+  - Khi NEO-6M chưa có fix, `RouteManager` dùng tọa độ này tính trước tuyến OSRM và dựng bản đồ preview (`CHO GPS (<sat> sat)`); ngay khi NEO-6M có fix thật đầu tiên sẽ tự chuyển hoàn toàn sang NEO-6M (và reroute ngay nếu lệch $> 60\text{ m}$).
 - **Tìm đường OSRM & Giải mã Polyline6**:
   - Gọi API OSRM (`router.project-osrm.org`, fallback `routing.openstreetmap.de`) với `geometries=polyline6&overview=full&steps=true`.
   - Hàm `NavMath::decodePolyline6` giải mã chuỗi tọa độ nén độ chính xác $10^{-6}$ độ (tối đa giới hạn điểm để bảo vệ bộ nhớ).
@@ -143,7 +127,7 @@ Nguồn: [`src/GpsManager.cpp`](src/GpsManager.cpp), [`src/RouteManager.cpp`](sr
 
 ---
 
-### 4.5. Bản đồ Dẫn đường Heading-Up & Xoay Tile Thời gian thực
+### 4.4. Bản đồ Dẫn đường Heading-Up & Xoay Tile Thời gian thực
 Nguồn: [`src/NavigationMapManager.cpp`](src/NavigationMapManager.cpp)
 
 - **Phép chiếu Web Mercator (Slippy Map Tiles)**:
@@ -162,7 +146,7 @@ Nguồn: [`src/NavigationMapManager.cpp`](src/NavigationMapManager.cpp)
 
 ---
 
-### 4.6. Nút nhấn Vật lý & Quản lý Chế độ (`ButtonManager` & `ModeController`)
+### 4.5. Nút nhấn Vật lý & Quản lý Chế độ (`ButtonManager` & `ModeController`)
 Nguồn: [`src/ButtonManager.cpp`](src/ButtonManager.cpp), [`src/main.cpp`](src/main.cpp)
 
 - **Chống dội phím (Debounce)**: Đọc trạng thái `GPIO 14` (`INPUT_PULLUP`, active `LOW`), lọc nhiễu cơ học với ngưỡng `25 ms`.
@@ -176,18 +160,20 @@ Nguồn: [`src/ButtonManager.cpp`](src/ButtonManager.cpp), [`src/main.cpp`](src/
 
 ---
 
-### 4.7. Kết nối Wi-Fi, Captive Portal & Cập nhật Web OTA
-Nguồn: [`src/ConnectionManager.cpp`](src/ConnectionManager.cpp)
+### 4.6. Kết nối Wi-Fi, Captive Portal & Cập nhật Dual-Bank OTA (Web / LAN / Cloud)
+Nguồn: [`src/ConnectionManager.cpp`](src/ConnectionManager.cpp), [`src/CloudOtaManager.cpp`](src/CloudOtaManager.cpp)
 
 - **Chế độ Dual Wi-Fi (`WIFI_AP_STA`)**:
   - Khi chưa có Wi-Fi hoặc mất kết nối, ESP32 phát điểm truy cập mở (không mật khẩu) tên **`MotoMap-ESP32`** tại `192.168.4.1`.
   - Chạy **Captive Portal DNS Server** (cổng 53) chuyển hướng mọi truy vấn tên miền về `192.168.4.1` để điện thoại tự động bật trang cấu hình khi kết nối.
   - Khi đã kết nối Wi-Fi thành công, màn hình chờ hiển thị **mã QR** chứa URL cục bộ (mDNS `http://motomap.local/` hoặc IP) để quét mở nhanh bảng điều khiển.
-- **Web OTA (`POST /api/ota/update`)**:
-  - Hỗ trợ nạp từ xa qua trình duyệt cả **Firmware (`firmware.bin`)** lẫn **Filesystem (`littlefs.bin`)**.
-  - Khi nạp `littlefs.bin`, hệ thống tự động bật `OtaGuard::setActive(true)`, unmount `LittleFS`, ghi vào phân vùng `spiffs`, sau đó reboot; nếu có lỗi boot sau OTA, `confirmOtaBootValid()` sẽ tự động rollback về phân vùng cũ.
+- **Web OTA (`POST /api/ota/update`) & ArduinoOTA**:
+  - Hỗ trợ nạp cục bộ qua trình duyệt hoặc mạng LAN (cổng `3232`) cả **Firmware (`firmware.bin`)** lẫn **Filesystem (`littlefs.bin`)**.
+- **Cloud HTTPS OTA (`CloudOtaManager`, `GET/POST /api/ota/cloud/*`)**:
+  - Tải `manifest.json` và stream `.bin` qua HTTPS từ **GitHub Releases** hoặc **Cloudflare Worker + R2**, hỗ trợ `HTTPC_STRICT_FOLLOW_REDIRECTS`.
+  - Kiểm tra **SHA-256** (`mbedtls/md.h`) từng chunk 4 KB và chỉ cho phép nạp khi `RouteState::Idle`, tốc độ $\le 2.0\text{ km/h}$, không có SOS. Nếu có lỗi boot sau OTA, `confirmOtaBootValid()` sẽ tự động rollback về phân vùng cũ.
 
 ---
 
-### 4.8. Phát Media
-- **Media ([`src/MediaManager.cpp`](src/MediaManager.cpp))**: Giải mã ảnh JPEG bằng `TJpg_Decoder` trực tiếp ra ST7789 từ RAM (streaming `/media/frame`), ảnh tĩnh lưu trong LittleFS (`/saved_image.jpg`), hoặc chuỗi frame animation trong `/animation/`.
+### 4.7. Phát Media
+- **Media ([`src/MediaManager.cpp`](src/MediaManager.cpp))**: Giải mã ảnh JPEG bằng `TJpg_Decoder` trực tiếp ra ST7789 từ RAM (streaming `/media/frame`), ảnh tĩnh lưu trong LittleFS (`/saved_image.jpg` — đọc vào buffer PSRAM và kiểm tra header `0xFF 0xD8` qua `drawJpegFile()`, tự fallback về `Idle` nếu giải mã lỗi khi khởi động), hoặc chuỗi frame animation trong `/animation/`.

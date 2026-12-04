@@ -535,8 +535,6 @@ void ConnectionManager::configureRoutes() {
     _server.on("/api/alert-test", HTTP_POST, [this]() { handleAlertTest(); });
     _server.on("/api/imu", HTTP_GET, [this]() { handleImuApi(); });
     _server.on("/api/imu/clear-alert", HTTP_POST, [this]() { handleImuClearAlert(); });
-    _server.on("/api/blackbox", HTTP_GET, [this]() { handleBlackboxApi(); });
-    _server.on("/api/blackbox", HTTP_DELETE, [this]() { handleBlackboxDelete(); });
     _server.on("/api/ota/info", HTTP_GET, [this]() { handleOtaInfo(); });
     _server.on("/api/ota/cloud/config", HTTP_GET, [this]() { handleCloudOtaConfigGet(); });
     _server.on("/api/ota/cloud/config", HTTP_POST, [this]() { handleCloudOtaConfigPost(); });
@@ -1335,44 +1333,6 @@ void ConnectionManager::handleImuClearAlert() {
         _imu->clearFallAlert();
     }
     sendJson("{\"ok\":true,\"cleared\":true}");
-}
-
-void ConnectionManager::handleBlackboxApi() {
-    FsLock fsLock(pdMS_TO_TICKS(2000));
-    if (!fsLock.locked()) {
-        sendError("fs_busy", 503);
-        return;
-    }
-
-    constexpr const char* kBlackboxPath = "/blackbox/last_crash.json";
-    if (!LittleFS.exists(kBlackboxPath)) {
-        sendJson("[]");
-        return;
-    }
-
-    File file = LittleFS.open(kBlackboxPath, FILE_READ);
-    if (!file) {
-        sendError("blackbox_open_failed", 500);
-        return;
-    }
-
-    _server.sendHeader("Cache-Control", "no-store");
-    _server.streamFile(file, "application/json");
-    file.close();
-}
-
-void ConnectionManager::handleBlackboxDelete() {
-    FsLock fsLock(pdMS_TO_TICKS(2000));
-    if (!fsLock.locked()) {
-        sendError("fs_busy", 503);
-        return;
-    }
-
-    constexpr const char* kBlackboxPath = "/blackbox/last_crash.json";
-    if (LittleFS.exists(kBlackboxPath)) {
-        LittleFS.remove(kBlackboxPath);
-    }
-    sendJson("{\"ok\":true,\"deleted\":true}");
 }
 
 void ConnectionManager::handleOtaInfo() {

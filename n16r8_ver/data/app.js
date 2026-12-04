@@ -55,13 +55,7 @@
     headerTitle: $("header-title"), viewSettings: $("view-settings"),
     devModeToggle: $("dev-mode-toggle"), devModeBadge: $("dev-mode-badge"),
     devSettingsBox: $("dev-settings-box"), devExtraTools: $("dev-extra-tools"),
-    otaCard: $("ota-card"),
-    blackboxCard: $("blackbox-card"), blackboxStatusPill: $("blackbox-status-pill"),
-    bbSamples: $("bb-samples"), bbMaxAngle: $("bb-max-angle"),
-    bbMaxAccel: $("bb-max-accel"), bbMaxSpeed: $("bb-max-speed"),
-    bbChartAngle: $("bb-chart-angle"), bbChartAccel: $("bb-chart-accel"),
-    bbChartSpeed: $("bb-chart-speed"),
-    blackboxRefreshBtn: $("blackbox-refresh-btn"), blackboxClearBtn: $("blackbox-clear-btn")
+    otaCard: $("ota-card")
   };
 
   const state = {
@@ -1981,14 +1975,6 @@
         els.imuDebugCard.classList.add("hidden");
       }
     }
-    if (els.blackboxCard) {
-      if (enabled) {
-        els.blackboxCard.classList.remove("hidden");
-        loadBlackboxData();
-      } else {
-        els.blackboxCard.classList.add("hidden");
-      }
-    }
     if (els.otaCard) {
       if (enabled) {
         els.otaCard.classList.remove("hidden");
@@ -2316,197 +2302,11 @@
   if (cloudOtaEls.installFwBtn) cloudOtaEls.installFwBtn.addEventListener("click", () => triggerCloudOtaInstall("firmware"));
   if (cloudOtaEls.installFsBtn) cloudOtaEls.installFsBtn.addEventListener("click", () => triggerCloudOtaInstall("filesystem"));
 
-  /* ==================== CRASH BLACKBOX CHARTS ==================== */
-  function drawBlackboxCanvas(canvas, samples, seriesList, options) {
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    const w = canvas.width;
-    const h = canvas.height;
-    ctx.clearRect(0, 0, w, h);
-
-    const padL = 42, padR = 12, padT = 10, padB = 22;
-    const plotW = w - padL - padR;
-    const plotH = h - padT - padB;
-
-    ctx.fillStyle = "#081015";
-    ctx.fillRect(0, 0, w, h);
-
-    if (!samples || samples.length < 2) {
-      ctx.fillStyle = "#9cafba";
-      ctx.font = "13px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("Chưa có dữ liệu hộp đen tai nạn", w / 2, h / 2);
-      return;
-    }
-
-    let minV = options.minY !== undefined ? options.minY : Infinity;
-    let maxV = options.maxY !== undefined ? options.maxY : -Infinity;
-    if (options.minY === undefined || options.maxY === undefined) {
-      for (const s of samples) {
-        for (const ser of seriesList) {
-          const v = s[ser.key];
-          if (typeof v === "number" && isFinite(v)) {
-            if (options.minY === undefined && v < minV) minV = v;
-            if (options.maxY === undefined && v > maxV) maxV = v;
-          }
-        }
-      }
-      if (!isFinite(minV) || !isFinite(maxV)) { minV = 0; maxV = 1; }
-      if (Math.abs(maxV - minV) < 1e-3) { minV -= 1; maxV += 1; }
-      const margin = (maxV - minV) * 0.1;
-      if (options.minY === undefined) minV -= margin;
-      if (options.maxY === undefined) maxV += margin;
-    }
-
-    const toY = (val) => padT + plotH - ((val - minV) / (maxV - minV)) * plotH;
-    const t0 = samples[0].t || 0;
-    const tEnd = samples[samples.length - 1].t || t0 + 1;
-    const spanMs = Math.max(1, tEnd - t0);
-    const toX = (t) => padL + ((t - t0) / spanMs) * plotW;
-
-    // Gridlines & Y labels
-    ctx.strokeStyle = "#1b2a36";
-    ctx.lineWidth = 1;
-    ctx.fillStyle = "#7f95a3";
-    ctx.font = "10px sans-serif";
-    ctx.textAlign = "right";
-    const gridSteps = 4;
-    for (let i = 0; i <= gridSteps; i++) {
-      const val = minV + (maxV - minV) * (i / gridSteps);
-      const y = toY(val);
-      ctx.beginPath();
-      ctx.moveTo(padL, y);
-      ctx.lineTo(w - padR, y);
-      ctx.stroke();
-      ctx.fillText(val.toFixed(options.decimals ?? 0), padL - 5, y + 3);
-    }
-
-    // Zero or reference line
-    if (options.refLine !== undefined && options.refLine >= minV && options.refLine <= maxV) {
-      const ry = toY(options.refLine);
-      ctx.strokeStyle = "rgba(156, 175, 186, 0.35)";
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(padL, ry);
-      ctx.lineTo(w - padR, ry);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    // X-axis time labels (negative seconds relative to crash: -30s ... 0s)
-    ctx.fillStyle = "#7f95a3";
-    ctx.textAlign = "center";
-    const totalSec = spanMs / 1000;
-    for (let i = 0; i <= 3; i++) {
-      const x = padL + (plotW * i) / 3;
-      const secRel = -totalSec * (1 - i / 3);
-      ctx.fillText(secRel.toFixed(0) + "s", x, h - 6);
-    }
-
-    // Plot series
-    for (const ser of seriesList) {
-      ctx.strokeStyle = ser.color;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      let started = false;
-      for (let i = 0; i < samples.length; i++) {
-        const s = samples[i];
-        const v = s[ser.key];
-        if (typeof v !== "number" || !isFinite(v)) continue;
-        const x = toX(s.t);
-        const y = Math.max(padT, Math.min(padT + plotH, toY(v)));
-        if (!started) {
-          ctx.moveTo(x, y);
-          started = true;
-        } else {
-          ctx.lineTo(x, y);
-        }
-      }
-      ctx.stroke();
-    }
-  }
-
-  async function loadBlackboxData() {
-    if (!els.blackboxCard) return;
-    try {
-      if (els.blackboxStatusPill) {
-        els.blackboxStatusPill.textContent = "Đang tải...";
-        els.blackboxStatusPill.className = "status-pill";
-      }
-      const res = await fetch("/api/blackbox", { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const samples = await res.json();
-
-      if (!Array.isArray(samples) || samples.length === 0) {
-        if (els.blackboxStatusPill) {
-          els.blackboxStatusPill.textContent = "Chưa có dữ liệu";
-          els.blackboxStatusPill.className = "status-pill";
-        }
-        if (els.bbSamples) els.bbSamples.textContent = "0";
-        if (els.bbMaxAngle) els.bbMaxAngle.textContent = "--°";
-        if (els.bbMaxAccel) els.bbMaxAccel.textContent = "-- m/s²";
-        if (els.bbMaxSpeed) els.bbMaxSpeed.textContent = "-- km/h";
-        drawBlackboxCanvas(els.bbChartAngle, [], [], {});
-        drawBlackboxCanvas(els.bbChartAccel, [], [], {});
-        drawBlackboxCanvas(els.bbChartSpeed, [], [], {});
-        return;
-      }
-
-      let maxAngle = 0, maxAccel = 0, maxSpeed = 0;
-      for (const s of samples) {
-        const a = Math.max(Math.abs(s.roll || 0), Math.abs(s.pitch || 0));
-        if (a > maxAngle) maxAngle = a;
-        if ((s.accel || 0) > maxAccel) maxAccel = s.accel;
-        if ((s.spd || 0) > maxSpeed) maxSpeed = s.spd;
-      }
-
-      if (els.blackboxStatusPill) {
-        els.blackboxStatusPill.textContent = "Đã ghi " + samples.length + " mẫu";
-        els.blackboxStatusPill.className = "status-pill status-online";
-      }
-      if (els.bbSamples) els.bbSamples.textContent = String(samples.length);
-      if (els.bbMaxAngle) els.bbMaxAngle.textContent = maxAngle.toFixed(1) + "°";
-      if (els.bbMaxAccel) els.bbMaxAccel.textContent = maxAccel.toFixed(2) + " m/s² (" + (maxAccel / 9.81).toFixed(1) + "G)";
-      if (els.bbMaxSpeed) els.bbMaxSpeed.textContent = maxSpeed.toFixed(1) + " km/h";
-
-      drawBlackboxCanvas(els.bbChartAngle, samples, [
-        { key: "roll", color: "#36d399" },
-        { key: "pitch", color: "#f1bf57" }
-      ], { minY: -90, maxY: 90, refLine: 0, decimals: 0 });
-
-      drawBlackboxCanvas(els.bbChartAccel, samples, [
-        { key: "accel", color: "#e66a6a" }
-      ], { minY: 0, refLine: 9.81, decimals: 1 });
-
-      drawBlackboxCanvas(els.bbChartSpeed, samples, [
-        { key: "spd", color: "#38bdf8" }
-      ], { minY: 0, decimals: 0 });
-    } catch (err) {
-      if (els.blackboxStatusPill) {
-        els.blackboxStatusPill.textContent = "Lỗi tải dữ liệu";
-        els.blackboxStatusPill.className = "status-pill status-offline";
-      }
-    }
-  }
-
-  if (els.blackboxRefreshBtn) {
-    els.blackboxRefreshBtn.addEventListener("click", loadBlackboxData);
-  }
-  if (els.blackboxClearBtn) {
-    els.blackboxClearBtn.addEventListener("click", async () => {
-      try {
-        await fetch("/api/blackbox", { method: "DELETE" });
-        await loadBlackboxData();
-      } catch (_) {}
-    });
-  }
-
   loadOtaInfo();
   els.refreshStatus.addEventListener("click", refreshStatus);
   loadAlertConfig();
   if (state.devMode) {
     loadImuData();
-    loadBlackboxData();
   }
   loadOpenStreetMap();
   updateDestination();

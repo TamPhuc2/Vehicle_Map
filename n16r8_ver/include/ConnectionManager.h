@@ -125,8 +125,6 @@ private:
     void handleAlertTest();
     void handleImuApi();
     void handleImuClearAlert();
-    void handleBlackboxApi();
-    void handleBlackboxDelete();
     void handleOtaInfo();
     void handleOtaUpdateDone();
     void handleOtaUploadProgress();

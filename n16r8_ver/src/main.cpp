@@ -282,7 +282,7 @@ void loop() {
         switch (s_sosState) {
             case SosUiState::Countdown: {
                 if (!imuManager.isFallPending()) {
-                    Serial.println("[SOS] Fall alert cleared remotely — cancelling countdown.");
+                    Serial.println("[SOS] Fall alert cleared (vehicle righted or remote clear) — returning to normal display.");
                     s_sosState = SosUiState::Inactive;
                     restoreNormalDisplay(connectionManager.internetConnected());
                     break;
