@@ -2302,9 +2302,6 @@
 
   async function triggerCloudOtaInstall(target) {
     const label = target === "filesystem" ? "LittleFS" : "Firmware";
-    if (!confirm(`Tải và nạp ${label} từ Cloudflare R2 qua Internet? Thiết bị sẽ tự khởi động lại.`)) {
-      return;
-    }
     try {
       await postJson("/api/ota/cloud/install", { target });
       setMessage(cloudOtaEls.message, `Đang bắt đầu tải ${label} từ Cloud...`);
