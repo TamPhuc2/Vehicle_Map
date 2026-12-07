@@ -45,16 +45,16 @@ Equipped with an onboard GPS receiver, a 6-DoF inertial measurement unit (IMU), 
    A 400×400 canvas rendered entirely in PSRAM via DMA SPI at 240 MHz CPU clock. Zero screen flicker, zero Flash degradation.
 3. **Proactive Route Tile Pre-Fetching & Offline Maps:**  
    Background worker pre-caches map tiles along upcoming route segments into 6.68 MB LittleFS storage with 3-tier memory caching for uninterrupted navigation in dead zones.
-4. **Autonomous Fall & Crash Detection (FreeRTOS Core 0):**  
-   Continuous 6-DoF motion tracking. If vehicle tilt (Roll/Pitch) exceeds 45° continuously for 5 seconds, an emergency state is automatically latched and dispatched.
-5. **Automated Emergency SOS via Zalo Bot:**  
-   Automatically packages GPS coordinates, heading, speed, and Google Maps location into a clear Vietnamese alert message sent to emergency contacts via Cloudflare Gateway & Vercel Relay.
+4. **Autonomous Fall Detection & SOS Display Arbitration (FreeRTOS Core 0 + Core 1):**  
+   Continuous 6-DoF motion tracking at 50 Hz. If vehicle tilt (Roll/Pitch) exceeds 45° continuously for 5 seconds, Core 1 locks the LCD with a 30 s SOS countdown (`OTA > SOS > Navigation > Idle/Media`). Righting the bike (`< 40°` for 2 s) or holding `GPIO 14` for 3 s cancels the alert and resumes navigation; after 30 s, navigation stops, Zalo SOS is sent, and the `SOS DA GUI` screen stays locked until a 5 s hold or Web clear.
+5. **Assisted Origin & Automated Emergency SOS via Zalo Bot:**  
+   Supports setting an assisted starting point from the smartphone Web Portal while waiting for NEO-6M GPS lock (auto-handover on first real fix). Emergency alerts package GPS coordinates, speed, heading, and a Google Maps link via Cloudflare Gateway & Vercel Relay.
 6. **Modern Collapsible Web Dashboard:**  
-   Responsive mobile/desktop web portal featuring a collapsible navigation sidebar, destination search, offline tile downloads, Zalo alert toggle, and Developer Mode debug diagnostics (IMU tilt visualization and Web OTA).
+   Responsive mobile/desktop web portal featuring a collapsible navigation sidebar, multi-API destination search, assisted origin picker, offline tile downloader, and Developer Mode (real-time IMU diagnostics, Web OTA, and Cloud OTA).
 7. **Standby Screen & Dynamic QR Code:**  
    Displays an enlarged high-contrast QR code for instant smartphone connection when connected to Wi-Fi/4G. Reverts to the clean AP standby screen as soon as connection is lost.
-8. **Dual-Bank OTA & Wireless Updating:**  
-   Fail-safe dual-bank architecture (`app0` 4.5MB, `app1` 4.5MB) with automatic rollback protection. Supports in-browser Web OTA flashing directly from smartphone/PC as well as LAN ArduinoOTA via port 3232.
+8. **Dual-Bank OTA & Cloud HTTPS Updating:**  
+   Fail-safe dual-bank architecture (`app0` 4.5 MB, `app1` 4.5 MB) with automatic rollback protection. Supports in-browser Web OTA, LAN ArduinoOTA (port 3232), and remote **Cloud HTTPS OTA** via GitHub Releases or Cloudflare R2 with **SHA-256** verification.
 
 ---
 
@@ -100,6 +100,9 @@ cd n16r8_ver
 :: 4. (Optional) Wireless OTA update over Wi-Fi
 .\build.cmd ota [ESP32_IP]      :: Flash firmware.bin over ArduinoOTA
 .\build.cmd otafs [ESP32_IP]    :: Flash littlefs.bin over ArduinoOTA
+
+:: 5. (Optional) Package Cloud OTA release for GitHub Releases
+.\tools\publish_ota_github.ps1 -Version "2.1.2" -Repo "<owner>/<repo>" -IncludeFs -Notes "Release notes"
 ```
 
 *(Note: Close the Serial Monitor before running `upload` or `uploadfs` to prevent COM port conflicts).*
@@ -156,16 +159,16 @@ Thiết bị tích hợp module định vị vệ tinh GPS, cảm biến đo chu
    Canvas 400×400 xử lý và xoay hoàn toàn trong bộ nhớ Octal PSRAM qua kênh DMA SPI tốc độ 240 MHz. Không giật hình, không hao mòn bộ nhớ Flash.
 3. **Tải trước bản đồ theo lộ trình (Pre-Fetching) & Bản đồ Offline:**  
    Tác vụ nền tự động tải trước các mảnh bản đồ dọc theo cung đường sắp đi và lưu vào phân vùng LittleFS 6.68 MB, giúp dẫn đường liên tục ngay cả khi vào vùng mất sóng 4G.
-4. **Phát hiện té ngã tự động (IMU FreeRTOS Core 0):**  
-   Cảm biến MPU-6050 liên tục theo dõi góc nghiêng Roll/Pitch. Khi xe nghiêng quá 45° trong 5 giây, hệ thống tự động xác nhận sự cố tai nạn.
-5. **Tự động gửi cảnh báo cứu hộ qua Zalo Bot:**  
-   Đóng gói toạ độ GPS, vận tốc, hướng di chuyển và tự động gửi tin nhắn tiếng Việt kèm link Google Maps trực tiếp đến Zalo của người thân qua hệ thống Cloudflare Gateway & Vercel Relay.
+4. **Phát hiện té ngã & Phân quyền hiển thị SOS (FreeRTOS Core 0 + Core 1):**  
+   Cảm biến MPU-6050 lấy mẫu 50 Hz trên Core 0; khi nghiêng quá 45° liên tục 5 giây, Core 1 khóa toàn bộ LCD (`OTA > SOS > Navigation > Idle/Media`) để đếm ngược SOS 30 giây. Dựng xe thẳng (`< 40°` trong 2 giây) hoặc giữ `GPIO 14` 3 giây sẽ hủy cảnh báo và quay lại dẫn đường; hết 30 giây sẽ dừng dẫn đường, gửi Zalo SOS và giữ màn hình `SOS DA GUI` cho tới khi giữ nút 5 giây hoặc xóa trên Web.
+5. **Assisted Origin & Gửi cảnh báo SOS qua Zalo Bot:**  
+   Hỗ trợ chọn điểm xuất phát từ điện thoại để tính tuyến trước trong lúc chờ GPS NEO-6M bắt fix (tự chuyển sang NEO-6M ngay khi có fix thật). Cảnh báo SOS đóng gói toạ độ GPS, vận tốc, hướng di chuyển và link Google Maps gửi qua Cloudflare Gateway & Vercel Relay.
 6. **Giao diện Web Dashboard thanh bên có thể thu gọn:**  
-   Giao diện Dark Theme hiện đại, có thanh bên (Sidebar) chuyển tab Trang chủ / Cài đặt, bản đồ Retina sắc nét, công tắc bật/tắt cảnh báo Zalo và phân quyền Chế độ Nhà phát triển (hiển thị bộ chẩn đoán góc nghiêng xe IMU và nạp Web OTA).
+   Giao diện Dark Theme hiện đại, có thanh bên (Sidebar), bản đồ Retina, chọn điểm xuất phát hỗ trợ, công tắc Zalo SOS và Chế độ Nhà phát triển (chẩn đoán IMU thời gian thực, Web OTA và Cloud OTA).
 7. **Màn hình chờ thông minh & Mã QR tự động:**  
    Khi có mạng Wi-Fi/4G, màn hình hiển thị mã QR phóng to để điện thoại quét kết nối nhanh. Khi ngắt 4G hoặc mất kết nối, màn hình lập tức hạ về giao diện chờ ban đầu không mã QR.
-8. **Nạp phần mềm từ xa (Dual-Bank OTA):**  
-   Cấu trúc 2 phân vùng ứng dụng độc lập (`app0` 4.5MB, `app1` 4.5MB) chống brick thiết bị. Hỗ trợ nạp Web OTA trực tiếp từ trình duyệt và nạp qua mạng LAN ArduinoOTA (port 3232).
+8. **Nạp phần mềm từ xa (Dual-Bank OTA & Cloud HTTPS OTA):**  
+   Cấu trúc 2 phân vùng ứng dụng độc lập (`app0` 4.5 MB, `app1` 4.5 MB) chống brick. Hỗ trợ Web OTA qua trình duyệt, ArduinoOTA qua LAN (port 3232), và **Cloud HTTPS OTA** qua GitHub Releases / Cloudflare R2 có kiểm tra **SHA-256**.
 
 ---
 
@@ -208,6 +211,9 @@ cd n16r8_ver
 :: 4. (Tùy chọn) Nạp không dây qua Wi-Fi (ArduinoOTA)
 .\build.cmd ota [ESP32_IP]      :: Nạp firmware.bin qua Wi-Fi
 .\build.cmd otafs [ESP32_IP]    :: Nạp littlefs.bin qua Wi-Fi
+
+:: 5. (Tùy chọn) Đóng gói bản Cloud OTA cho GitHub Releases
+.\tools\publish_ota_github.ps1 -Version "2.1.2" -Repo "<owner>/<repo>" -IncludeFs -Notes "Mo ta ban cap nhat"
 ```
 
 *(Lưu ý: Luôn đóng Serial Monitor trước khi chạy `upload` hoặc `uploadfs` để tránh lỗi tranh chấp cổng COM).*
@@ -258,27 +264,38 @@ n16r8_ver/
 │   ├── app.js                        # Logic xử lý giao diện, bản đồ, IMU, settings
 │   ├── index.html                    # Cấu trúc HTML responsive với Sidebar & Tab
 │   ├── styles.css                    # CSS Dark theme đồng bộ, switch toggle
-│   └── ui/setup_background.jpg       # Ảnh nền màn hình chờ Cyberneon (320x240)
+│   └── ui/                           # Ảnh nền màn hình chờ & màn hình SOS
+├── docs/                             # Bộ tài liệu kỹ thuật chi tiết & CV summary
 ├── include/                          # Header files C++
 │   ├── AlertManager.h                # Quản lý hàng đợi và tác vụ gửi cảnh báo SOS
+│   ├── ButtonManager.h               # Đọc & chống dội nút nhấn rời GPIO 14
+│   ├── CloudOtaManager.h             # Cập nhật Cloud HTTPS OTA + kiểm tra SHA-256
 │   ├── ConnectionManager.h           # Wi-Fi Station, SoftAP, WebServer, Captive Portal, OTA
 │   ├── DebugLog.h                    # Hệ thống ghi log (tắt mặc định, 0% RAM/ROM)
 │   ├── DisplayConfig.h               # Thông số phần cứng màn hình LCD ST7789
-│   ├── DisplayManager.h              # Quản lý đồ họa LovyanGFX, mã QR, màn hình chờ
+│   ├── DisplayManager.h              # Quản lý đồ họa LovyanGFX, mã QR, màn hình SOS/Idle
+│   ├── GpsManager.h                  # Đọc NMEA UART1 NEO-6M & xuất GpsSnapshot
 │   ├── ImuManager.h                  # Đọc cảm biến MPU-6050, lọc bù & phục hồi bus I2C
 │   ├── MediaManager.h                # Quản lý ảnh chờ, stream JPEG và animation PSRAM
 │   ├── ModeController.h              # Điều phối 3 chế độ hiển thị (Idle/Navigation/Media)
+│   ├── MotoMapTypes.h                # Kiểu dữ liệu & enum dùng chung
 │   ├── NavMath.h                     # Thuật toán Polyline6, Haversine, lọc bù & FSM té ngã
 │   ├── NavigationMapManager.h        # Bộ dựng bản đồ xoay Heading-Up trong PSRAM
 │   ├── PinConfig.h                   # Cấu hình chân GPIO phần cứng an toàn
-│   ├── RouteManager.h                # Quản lý lộ trình dẫn đường OSRM (Core 0 task)
-│   ├── SettingsStore.h               # Lưu trữ bền vững Wi-Fi, điểm đến & cảnh báo trong NVS
-│   └── SyncGuards.h                  # Lớp khóa RAII liên nhân (FsLock, NetTlsGate, OtaGuard, UiActionQueue)
+│   ├── RouteManager.h                # Quản lý lộ trình dẫn đường OSRM & Assisted Origin
+│   ├── SettingsStore.h               # Lưu trữ bền vững Wi-Fi, điểm đến, Alert & Cloud OTA trong NVS
+│   ├── SyncGuards.h                  # Lớp khóa RAII liên nhân (FsLock, NetTlsGate, OtaGuard, UiActionQueue)
+│   └── TextUtils.h                   # Chuyển tên đường UTF-8 sang ASCII cho font TFT
 ├── src/                              # Source code C++ (.cpp)
 ├── test/test_nav_math/               # Kiểm thử đơn vị Host SIL (Unity, [env:native])
 ├── tools/
 │   ├── cloudflare_alert_worker/      # Cloudflare Worker Gateway + KV Database
-│   └── zalo_relay_vercel/            # Vercel Serverless Webhook Relay
+│   ├── zalo_relay_vercel/            # Vercel Serverless Webhook Relay
+│   ├── publish_ota_github.ps1        # Đóng gói & tạo manifest SHA-256 cho GitHub Releases OTA
+│   ├── publish_ota.ps1               # Đóng gói & upload OTA lên Cloudflare R2
+│   ├── sync_env.ps1                  # Đồng bộ .note/doc_env -> data/env.js
+│   └── video_to_frames.ps1           # Tách frame video bằng FFmpeg
+├── ARCHITECTURE_AND_ALGORITHMS.md    # Tài liệu kiến trúc, giải thuật & cơ chế hoạt động
 ├── build.cmd                         # Script Windows tự động build, upload, monitor, ota
 ├── partitions_16mb.csv               # Bảng phân vùng Dual-Bank OTA 16MB Flash
 └── platformio.ini                    # Cấu hình môi trường biên dịch PlatformIO
